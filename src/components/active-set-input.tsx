@@ -3,8 +3,8 @@ import { StyleSheet, TextInput } from 'react-native';
 import { colors, fonts, radius } from '@/constants/theme';
 import { isLoggedSetReps } from '@/lib/validation';
 
-const KG_RE = /^\d*\.?\d{0,2}$/;
-const REPS_RE = /^\d*\.?\d?$/;
+const KG_RE = /^\d*[.,]?\d{0,2}$/;
+const REPS_RE = /^\d*[.,]?\d?$/;
 
 export function ActiveSetInput({
   value,
@@ -24,8 +24,9 @@ export function ActiveSetInput({
   const pattern = field === 'kg' ? KG_RE : REPS_RE;
   const parse = (raw: string) => {
     if (!raw) return null;
-    if (raw.endsWith('.')) return undefined;
-    const numeric = Number.parseFloat(raw);
+    const normalized = raw.replace(',', '.');
+    if (normalized.endsWith('.')) return undefined;
+    const numeric = Number.parseFloat(normalized);
     if (!Number.isFinite(numeric) || numeric < 0) return undefined;
     if (field === 'reps') {
       const half = Math.round(numeric * 2) / 2;

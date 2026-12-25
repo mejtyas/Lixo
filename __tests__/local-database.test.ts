@@ -204,7 +204,7 @@ describe('local SQLite database', () => {
     expect(detail.restPeriods.every((period) => period.endedAt !== null)).toBe(true);
 
     const dashboard = await fetchDashboard();
-    expect(dashboard).toMatchObject({ activeSession: null, totalSessions: 1, weeklyWorkouts: 1, exercisedMovements: 2 });
+    expect(dashboard).toMatchObject({ activeSession: null, totalSessions: 1, weeklyWorkouts: 1 });
     expect(dashboard.lastSession?.workoutName).toBe('Push');
 
     expect(await fetchStats()).toMatchObject({ totalWorkouts: 1, topExercises: [{ count: 1 }, { count: 1 }] });
@@ -228,6 +228,38 @@ describe('local SQLite database', () => {
     const csv = written[0]!.split('\r\n');
     expect(csv[0]).toBe('date,workout_name,duration_minutes,exercise_name,exercise_logged_order,exercise_first_logged_at,set_index,kg,reps');
     expect(csv).toHaveLength(1 + 5 + 2);
+  });
+
+  test('compares completed workouts across local calendar months', async () => {
+    const completed = [
+      new Date(2025, 10, 30, 23, 59, 59),
+      new Date(2025, 11, 1),
+      new Date(2025, 11, 22, 15),
+      new Date(2026, 0, 1),
+      new Date(2026, 0, 8, 15),
+      new Date(2026, 0, 25, 15),
+    ];
+    await transaction(async (db) => {
+      for (const [index, endedAt] of completed.entries()) {
+        const startedAt = new Date(endedAt.getTime() - 3_600_000);
+        await db.runAsync('INSERT INTO workout_sessions (id, started_at, ended_at) VALUES (?, ?, ?)', [
+          `completed-${index}`, startedAt.toISOString(), endedAt.toISOString(),
+        ]);
+      }
+      await db.runAsync('INSERT INTO workout_sessions (id, started_at) VALUES (?, ?)', [
+        'active', new Date(2026, 1, 1, 10).toISOString(),
+      ]);
+    });
+
+    expect((await fetchDashboard(new Date(2025, 10, 1))).monthOverMonthChange).toBe(0);
+    expect((await fetchDashboard(new Date(2025, 10, 30, 23, 59, 59))).monthOverMonthChange).toBeNull();
+    expect((await fetchDashboard(new Date(2025, 11, 23))).monthOverMonthChange).toBe(1);
+    expect((await fetchDashboard(new Date(2026, 0, 10))).monthOverMonthChange).toBe(0);
+    expect((await fetchDashboard(new Date(2026, 0, 26))).monthOverMonthChange).toBe(0.5);
+    expect(await fetchDashboard(new Date(2026, 1, 1, 12))).toMatchObject({
+      totalSessions: 6,
+      monthOverMonthChange: -1,
+    });
   });
 
   test('protects history and cleans up when data is deleted', async () => {

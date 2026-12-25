@@ -1,4 +1,4 @@
-import { formatDaysSince, formatDurationMs, formatRestMs, displayName } from '@/lib/format';
+import { formatDaysSince, formatDurationMs, formatRestMs, formatTimeAgo, displayName } from '@/lib/format';
 import { estimatedOneRmEpley, sessionMetrics, setVolume } from '@/lib/metrics';
 
 describe('metrics', () => {
@@ -40,5 +40,15 @@ describe('formatting', () => {
     expect(formatDaysSince(new Date(2026, 6, 17, 1).toISOString(), now)).toBe('Today');
     expect(formatDaysSince(new Date(2026, 6, 16, 23).toISOString(), now)).toBe('Yesterday');
     expect(formatDaysSince(new Date(2026, 6, 10, 12).toISOString(), now)).toBe('7 days ago');
+  });
+
+  test('shows recent workouts in minutes, hours, or local calendar days', () => {
+    const now = new Date(2026, 6, 17, 12);
+    expect(formatTimeAgo(now.toISOString(), now)).toBe('just now');
+    expect(formatTimeAgo(new Date(2026, 6, 17, 11, 59).toISOString(), now)).toBe('1 minute ago');
+    expect(formatTimeAgo(new Date(2026, 6, 17, 11, 55).toISOString(), now)).toBe('5 minutes ago');
+    expect(formatTimeAgo(new Date(2026, 6, 17, 10).toISOString(), now)).toBe('2 hours ago');
+    expect(formatTimeAgo(new Date(2026, 6, 16, 22).toISOString(), now)).toBe('yesterday');
+    expect(formatTimeAgo(new Date(2026, 6, 14, 12).toISOString(), now)).toBe('3 days ago');
   });
 });

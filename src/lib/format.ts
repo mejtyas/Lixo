@@ -27,14 +27,31 @@ export function formatDate(iso: string, withTime = false): string {
     : date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-export function formatDaysSince(iso: string, now = new Date()): string {
-  const then = new Date(iso);
+function daysBetween(then: Date, now: Date) {
   const atNoon = (date: Date) =>
     new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12).getTime();
-  const days = Math.round((atNoon(now) - atNoon(then)) / 86_400_000);
+  return Math.round((atNoon(now) - atNoon(then)) / 86_400_000);
+}
+
+export function formatDaysSince(iso: string, now = new Date()): string {
+  const days = daysBetween(new Date(iso), now);
   if (days <= 0) return 'Today';
   if (days === 1) return 'Yesterday';
   return `${days} days ago`;
+}
+
+export function formatTimeAgo(iso: string, now = new Date()): string {
+  const then = new Date(iso);
+  const minutes = Math.floor((now.getTime() - then.getTime()) / 60_000);
+  if (!Number.isFinite(minutes)) return '';
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return minutes === 1 ? '1 minute ago' : `${minutes} minutes ago`;
+
+  const days = daysBetween(then, now);
+  if (days === 1) return 'yesterday';
+  if (days > 1) return `${days} days ago`;
+  const hours = Math.floor(minutes / 60);
+  return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
 }
 
 export function formatNumber(value: number, maximumFractionDigits = 0) {

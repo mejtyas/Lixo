@@ -12,12 +12,10 @@ import {
   RotateCcw,
   StopCircle,
   Trash2,
-  X,
 } from 'lucide-react-native';
 import { useState } from 'react';
 import {
   Alert,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -25,7 +23,7 @@ import {
   View,
 } from 'react-native';
 import { ActiveSetInput } from '@/components/active-set-input';
-import { Button, Card, ErrorBanner, Field, LoadingScreen, Screen } from '@/components/ui';
+import { Button, Card, ErrorBanner, Field, LoadingScreen, PickerModal, Screen } from '@/components/ui';
 import { colors, fonts, radius, shadow } from '@/constants/theme';
 import { formatDaysSince, formatDurationMs, formatNumber, formatRestMs } from '@/lib/format';
 import { REST_PRESET_SECONDS } from '@/lib/preferences';
@@ -185,10 +183,11 @@ function ActiveWorkoutContent({
           {workout.exercises.map((exercise, index) => {
             const done = exercise.sets.filter((set) => set.completed).length;
             const selected = exercise.id === current?.id;
+            const complete = exercise.sets.length > 0 && done === exercise.sets.length;
             return (
               <Pressable key={exercise.id} onPress={() => setSelectedId(exercise.id)} style={[styles.exerciseTab, selected && styles.exerciseTabSelected]}>
-                <View style={[styles.exerciseNumber, done === exercise.sets.length && exercise.sets.length > 0 && styles.exerciseNumberDone]}>
-                  <Text style={[styles.exerciseNumberText, selected && styles.exerciseNumberTextSelected]}>{index + 1}</Text>
+                <View style={[styles.exerciseNumber, complete && styles.exerciseNumberDone]}>
+                  <Text style={[styles.exerciseNumberText, selected && styles.exerciseNumberTextSelected, complete && styles.exerciseNumberTextDone]}>{index + 1}</Text>
                 </View>
                 <View>
                   <Text style={[styles.exerciseTabName, selected && styles.exerciseTabNameSelected]} numberOfLines={1}>{exercise.name}</Text>
@@ -233,7 +232,6 @@ function ActiveWorkoutContent({
                     <View style={styles.setTop}>
                       <View style={[styles.setNumber, set.completed && styles.setNumberDone]}><Text style={[styles.setNumberText, set.completed && styles.setNumberTextDone]}>{set.setIndex + 1}</Text></View>
                       <Text style={styles.previous}>Previous {previous ? `${previous.kg ?? 0} × ${previous.reps}` : '—'}</Text>
-                      <Text style={[styles.rpe, set.completed && styles.rpeDone]}>RPE {set.completed ? '8' : '—'}</Text>
                     </View>
                     <View style={styles.inputRow}>
                       <View style={styles.inputGroup}><Text style={styles.inputLabel}>WEIGHT (KG)</Text><ActiveSetInput field="kg" value={set.kg} completed={set.completed} onChange={(value) => workout.changeSetValue(current, set.id, 'kg', value)} onBlur={() => workout.blurSetValue(current.exerciseId, set.id, 'kg')} /></View>
@@ -311,23 +309,9 @@ function RestDock({ rest, onStart, onPauseResume, onStop }: { rest: ActiveWorkou
       <View style={styles.restCircle}><StopCircle color={colors.primary} size={17} /></View>
       <View style={styles.flex}><Text style={styles.restLabel}>{rest.targetMs ? (rest.paused ? 'REST PAUSED' : 'RESTING') : 'REST TIMER'}</Text><Text style={styles.restValue}>{rest.targetMs ? formatRestMs(rest.remainingMs) : '0:00'}</Text></View>
       <View style={styles.restProgress}><View style={[styles.restProgressFill, { width: `${progress * 100}%` }]} /></View>
-      <Pressable onPress={rest.targetMs ? onPauseResume : onStart} style={styles.dockButton}>{!rest.targetMs || rest.paused ? <Play color={colors.text} size={19} /> : <Pause color={colors.text} size={19} />}</Pressable>
-      <Pressable onPress={onStop} disabled={!rest.targetMs} style={[styles.dockButton, styles.dockStop, !rest.targetMs && { opacity: 0.4 }]}><Check color={colors.primaryText} size={19} /></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={!rest.targetMs ? 'Start rest timer' : rest.paused ? 'Resume rest timer' : 'Pause rest timer'} onPress={rest.targetMs ? onPauseResume : onStart} style={styles.dockButton}>{!rest.targetMs || rest.paused ? <Play color={colors.text} size={19} /> : <Pause color={colors.text} size={19} />}</Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Finish rest" accessibilityState={{ disabled: !rest.targetMs }} onPress={onStop} disabled={!rest.targetMs} style={[styles.dockButton, styles.dockStop, !rest.targetMs && { opacity: 0.4 }]}><Check color={colors.primaryText} size={19} /></Pressable>
     </View>
-  );
-}
-
-function PickerModal({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.modalBackdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-        <View style={styles.modalSheet}>
-          <View style={styles.modalHeader}><Text style={styles.modalTitle}>{title}</Text><Button title="" accessibilityLabel="Close" compact variant="ghost" onPress={onClose} left={<X color={colors.text} size={21} />} /></View>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalContent}>{children}</ScrollView>
-        </View>
-      </View>
-    </Modal>
   );
 }
 
@@ -354,6 +338,7 @@ const styles = StyleSheet.create({
   exerciseNumberDone: { backgroundColor: colors.primary, borderColor: colors.primary },
   exerciseNumberText: { color: colors.textMuted, fontFamily: fonts.monoSemibold, fontSize: 10 },
   exerciseNumberTextSelected: { color: colors.primary },
+  exerciseNumberTextDone: { color: colors.primaryText },
   exerciseTabName: { maxWidth: 92, color: colors.textMuted, fontFamily: fonts.sansSemibold, fontSize: 12 },
   exerciseTabNameSelected: { color: colors.text },
   exerciseTabMeta: { color: colors.textMuted, fontFamily: fonts.mono, fontSize: 8, marginTop: 3 },
@@ -378,8 +363,6 @@ const styles = StyleSheet.create({
   setNumberText: { color: colors.textMuted, fontFamily: fonts.monoSemibold, fontSize: 9 },
   setNumberTextDone: { color: colors.primaryText },
   previous: { flex: 1, color: colors.textMuted, fontFamily: fonts.mono, fontSize: 9 },
-  rpe: { color: colors.textMuted, fontFamily: fonts.monoSemibold, fontSize: 8 },
-  rpeDone: { color: colors.primary },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 7 },
   inputGroup: { flex: 1, gap: 5 },
   inputLabel: { color: colors.textMuted, fontFamily: fonts.monoSemibold, fontSize: 7, letterSpacing: 0.7, textAlign: 'center' },
@@ -392,13 +375,8 @@ const styles = StyleSheet.create({
   restValue: { color: colors.text, fontFamily: fonts.monoSemibold, fontSize: 20, marginTop: 2 },
   restProgress: { position: 'absolute', left: 12, right: 12, bottom: 5, height: 2, backgroundColor: colors.surface },
   restProgressFill: { height: 2, backgroundColor: colors.primary },
-  dockButton: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  dockButton: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   dockStop: { backgroundColor: colors.primary },
-  modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.55)' },
-  modalSheet: { maxHeight: '80%', backgroundColor: colors.card, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: 18 },
-  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
-  modalTitle: { color: colors.text, fontFamily: fonts.sansBold, fontSize: 20 },
-  modalContent: { gap: 10, paddingBottom: 20 },
   modalEmpty: { color: colors.textMuted, fontFamily: fonts.sans, fontSize: 13, textAlign: 'center', paddingVertical: 20 },
   presetGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   presetButton: { minWidth: 80, flexGrow: 1 },

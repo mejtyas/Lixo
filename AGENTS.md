@@ -1,3 +1,14 @@
+# Testing on a device
+
+- Verify UI changes on the Android emulator (AVD `Pixel_API_36`) through the T3
+  device tools (`device_list`, `device_open`, then `agent-device`).
+- Start the app with `npx expo start --go --android`. Without `--go`, Expo looks
+  for a development build because `expo-dev-client` is installed.
+- In Expo Go, the `expo-notifications` "removed from Expo Go" error is expected.
+  Its banner covers the bottom tabs, so close it before tapping them.
+- There is no sign-in and no server; a fresh install starts with an empty database.
+- iOS cannot be tested from this Windows machine.
+
 # Expo SDK policy
 
 - This project is intentionally pinned to Expo SDK 54 so it works with the public

@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { Activity, BarChart3, CalendarDays, ChevronRight, Flame, Play, Trophy } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Button, Card, ErrorBanner, LoadingScreen, PageHeader, Screen, StatTile } from '@/components/ui';
+import { Activity, ArrowDownRight, ArrowUpRight, BarChart3, CalendarDays, ChevronRight, Trophy } from 'lucide-react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Button, Card, ErrorBanner, LoadingScreen, PageHeader, PickerModal, Screen, StatTile } from '@/components/ui';
 import { colors, fonts, radius } from '@/constants/theme';
-import { formatDate } from '@/lib/format';
+import { formatTimeAgo } from '@/lib/format';
 import { queryKeys } from '@/lib/query-keys';
 import { fetchDashboard } from '@/services/dashboard';
 import { errorMessage } from '@/services/shared';
@@ -14,23 +14,29 @@ import { startWorkout } from '@/services/workouts';
 export default function DashboardScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [selectedWorkoutId, setSelectedWorkoutId] = useState<string | null>(null);
+  const [routinePickerOpen, setRoutinePickerOpen] = useState(false);
+  const startRequested = useRef(false);
   const query = useQuery({ queryKey: queryKeys.dashboard(), queryFn: () => fetchDashboard() });
   const start = useMutation({
     mutationFn: (workoutId: string) => startWorkout(workoutId),
     onSuccess: async (result) => {
+      setRoutinePickerOpen(false);
       await queryClient.invalidateQueries({ queryKey: queryKeys.all });
       if ('activeWorkoutMismatch' in result) {
         Alert.alert('Workout already active', 'Resume your current workout before starting another one.');
       }
       router.push({ pathname: '/(app)/active', params: { session: result.sessionId } });
     },
+    onSettled: () => {
+      startRequested.current = false;
+    },
   });
 
-  const greeting = useMemo(() => {
-    const hour = new Date().getHours();
-    return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-  }, []);
+  const chooseWorkout = (workoutId: string) => {
+    if (startRequested.current) return;
+    startRequested.current = true;
+    start.mutate(workoutId);
+  };
 
   if (query.isLoading) return <LoadingScreen label="Loading dashboard…" />;
   const data = query.data;
@@ -55,74 +61,44 @@ export default function DashboardScreen() {
   });
 
   return (
-    <Screen refreshing={query.isRefetching} onRefresh={() => void query.refetch()} safeBottom={false}>
-      <PageHeader
-        title={greeting}
-        subtitle="Ready for the next session?"
-        icon={<Flame color={colors.primary} size={21} />}
-      />
-
-      {data.activeSession ? (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push({ pathname: '/(app)/active', params: { session: data.activeSession!.id } })}
-          style={({ pressed }) => [styles.activeBanner, pressed && styles.pressed]}
-        >
-          <View style={styles.activePulse} />
-          <View style={styles.flex}>
-            <Text style={styles.activeKicker}>WORKOUT ACTIVE</Text>
-            <Text style={styles.activeName} numberOfLines={1}>{data.activeSession.workoutName}</Text>
-          </View>
-          <View style={styles.resumeButton}>
-            <Text style={styles.resumeText}>Resume</Text>
-            <Activity color={colors.primaryText} size={17} />
-          </View>
-        </Pressable>
-      ) : null}
-
-      <Card style={styles.startCard}>
-        <View style={styles.startHeading}>
-          <View>
-            <Text style={styles.cardKicker}>START TRAINING</Text>
-            <Text style={styles.cardTitle}>Choose a routine</Text>
-          </View>
-          <Play color={colors.primary} size={22} />
+    <Screen
+      refreshing={query.isRefetching}
+      onRefresh={() => void query.refetch()}
+      safeBottom={false}
+      footer={
+        <View style={styles.startFooter}>
+          <Button
+            title="Start workout"
+            loading={start.isPending}
+            onPress={() => {
+              start.reset();
+              setRoutinePickerOpen(true);
+            }}
+            right={<ChevronRight color={colors.primaryText} size={18} />}
+          />
         </View>
-        {data.workouts.length ? (
-          <View style={styles.routineList}>
-            {data.workouts.map((workout) => {
-              const selected = workout.id === selectedWorkoutId;
-              return (
-                <Pressable
-                  key={workout.id}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected }}
-                  onPress={() => setSelectedWorkoutId(workout.id)}
-                  style={({ pressed }) => [styles.routine, selected && styles.routineSelected, pressed && styles.pressed]}
-                >
-                  <View style={[styles.radio, selected && styles.radioSelected]} />
-                  <Text style={[styles.routineText, selected && styles.routineTextSelected]}>{workout.name}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        ) : (
-          <Text style={styles.muted}>Create a routine from the Workouts tab first.</Text>
-        )}
-        <Button
-          title="Start workout"
-          onPress={() => selectedWorkoutId && start.mutate(selectedWorkoutId)}
-          disabled={!selectedWorkoutId}
-          loading={start.isPending}
-          right={<ChevronRight color={colors.primaryText} size={18} />}
-        />
-        {start.error ? <ErrorBanner message={errorMessage(start.error)} /> : null}
-      </Card>
-
+      }
+    >
       <View style={styles.statsRow}>
-        <StatTile label="This week" value={data.weeklyWorkouts} icon={<CalendarDays color={colors.primary} size={18} />} />
-        <StatTile label="Consistency" value={`${data.consistency}%`} icon={<Trophy color={colors.primary} size={18} />} />
-        <StatTile label="Movements" value={data.exercisedMovements} icon={<BarChart3 color={colors.primary} size={18} />} />
+        <StatTile
+          label="This week"
+          value={data.weeklyWorkouts}
+          icon={<CalendarDays color={colors.primary} size={14} />}
+          layout="dashboard"
+        />
+        <StatTile
+          label="Consistency"
+          value={`${data.consistency}%`}
+          icon={<Trophy color={colors.primary} size={14} />}
+          layout="dashboard"
+        />
+        <StatTile
+          label="Workouts"
+          value={data.totalSessions}
+          icon={<BarChart3 color={colors.primary} size={14} />}
+          layout="dashboard"
+          footer={<WorkoutTrend change={data.monthOverMonthChange} />}
+        />
       </View>
 
       <Card>
@@ -145,6 +121,24 @@ export default function DashboardScreen() {
         </View>
       </Card>
 
+      {data.activeSession ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push({ pathname: '/(app)/active', params: { session: data.activeSession!.id } })}
+          style={({ pressed }) => [styles.activeBanner, pressed && styles.pressed]}
+        >
+          <View style={styles.activePulse} />
+          <View style={styles.flex}>
+            <Text style={styles.activeKicker}>WORKOUT ACTIVE</Text>
+            <Text style={styles.activeName} numberOfLines={1}>{data.activeSession.workoutName}</Text>
+          </View>
+          <View style={styles.resumeButton}>
+            <Text style={styles.resumeText}>Resume</Text>
+            <Activity color={colors.primaryText} size={17} />
+          </View>
+        </Pressable>
+      ) : null}
+
       {data.lastSession ? (
         <Pressable
           onPress={() => router.push({ pathname: '/(app)/history-detail', params: { id: data.lastSession!.id } })}
@@ -154,12 +148,74 @@ export default function DashboardScreen() {
           <View style={styles.flex}>
             <Text style={styles.cardKicker}>LAST WORKOUT</Text>
             <Text style={styles.activeName}>{data.lastSession.workoutName}</Text>
-            <Text style={styles.muted}>{formatDate(data.lastSession.startedAt)}</Text>
+            <LastWorkoutTime endedAt={data.lastSession.endedAt} />
           </View>
           <ChevronRight color={colors.textMuted} size={20} />
         </Pressable>
       ) : null}
+
+      <PickerModal
+        visible={routinePickerOpen}
+        title="Choose a workout"
+        dismissible={!start.isPending}
+        onClose={() => setRoutinePickerOpen(false)}
+        style={styles.routineSheet}
+      >
+        {start.error ? <ErrorBanner message={errorMessage(start.error)} /> : null}
+        {data.workouts.length ? data.workouts.map((workout) => {
+          const starting = start.isPending && start.variables === workout.id;
+          return (
+            <Pressable
+              key={workout.id}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: start.isPending, busy: starting }}
+              disabled={start.isPending}
+              onPress={() => chooseWorkout(workout.id)}
+              style={({ pressed }) => [styles.routineOption, pressed && styles.pressed]}
+            >
+              <Text style={styles.routineText}>{workout.name}</Text>
+              {starting
+                ? <ActivityIndicator size="small" color={colors.primary} />
+                : <ChevronRight color={colors.textMuted} size={18} />}
+            </Pressable>
+          );
+        }) : <Text style={styles.muted}>Create a routine from the Workouts tab first.</Text>}
+      </PickerModal>
     </Screen>
+  );
+}
+
+function LastWorkoutTime({ endedAt }: { endedAt: string }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  return <Text style={styles.muted}>{formatTimeAgo(endedAt, now)}</Text>;
+}
+
+const percentFormat = new Intl.NumberFormat(undefined, {
+  style: 'percent',
+  signDisplay: 'exceptZero',
+  maximumFractionDigits: 1,
+});
+
+function WorkoutTrend({ change }: { change: number | null }) {
+  const up = change === null || change > 0;
+  const down = change !== null && change < 0;
+  const color = up ? colors.success : down ? colors.destructive : colors.textMuted;
+  const value = change === null ? 'New' : percentFormat.format(change);
+  const label = change === null ? 'No workouts last month' : `${value} compared with last month`;
+  return (
+    <View accessible accessibilityLabel={label} style={styles.workoutTrend}>
+      <View style={styles.workoutTrendValue}>
+        {up && <ArrowUpRight size={11} color={color} />}
+        {down && <ArrowDownRight size={11} color={color} />}
+        <Text style={[styles.workoutTrendText, { color }]}>{value}</Text>
+      </View>
+      <Text style={styles.workoutTrendCaption}>vs last month</Text>
+    </View>
   );
 }
 
@@ -172,19 +228,18 @@ const styles = StyleSheet.create({
   activeName: { color: colors.text, fontFamily: fonts.sansSemibold, fontSize: 15, marginTop: 2 },
   resumeButton: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.primary, borderRadius: radius.md, paddingVertical: 9, paddingHorizontal: 12 },
   resumeText: { color: colors.primaryText, fontFamily: fonts.sansSemibold, fontSize: 13 },
-  startCard: { gap: 15 },
-  startHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  startFooter: { paddingHorizontal: 18, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   cardKicker: { color: colors.textMuted, fontFamily: fonts.monoSemibold, fontSize: 9, letterSpacing: 1.2 },
   cardTitle: { color: colors.text, fontFamily: fonts.sansSemibold, fontSize: 18, marginTop: 4 },
-  routineList: { gap: 8 },
-  routine: { minHeight: 45, flexDirection: 'row', alignItems: 'center', gap: 11, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: 13, backgroundColor: colors.surface },
-  routineSelected: { borderColor: colors.primary, backgroundColor: colors.primaryMuted },
-  radio: { width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: colors.textMuted },
-  radioSelected: { borderColor: colors.primary, backgroundColor: colors.primary },
-  routineText: { color: colors.textMuted, fontFamily: fonts.sansMedium, fontSize: 14 },
-  routineTextSelected: { color: colors.text },
+  routineSheet: { width: '100%', maxWidth: 540, alignSelf: 'center' },
+  routineOption: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 13, paddingVertical: 10, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.surface },
+  routineText: { flex: 1, color: colors.text, fontFamily: fonts.sansMedium, fontSize: 14 },
   muted: { color: colors.textMuted, fontFamily: fonts.sans, fontSize: 12, lineHeight: 17 },
   statsRow: { flexDirection: 'row', gap: 8 },
+  workoutTrend: { flexShrink: 1, minWidth: 0, alignItems: 'flex-end', gap: 2 },
+  workoutTrendValue: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  workoutTrendText: { fontFamily: fonts.monoSemibold, fontSize: 10 },
+  workoutTrendCaption: { color: colors.textMuted, fontFamily: fonts.sans, fontSize: 9, textAlign: 'right' },
   weekHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   weekCount: { color: colors.primary, fontFamily: fonts.monoSemibold, fontSize: 17 },
   weekBars: { height: 125, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: 18 },

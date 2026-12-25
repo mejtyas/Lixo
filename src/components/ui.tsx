@@ -1,7 +1,9 @@
-import type { PropsWithChildren, ReactNode } from 'react';
+import { useEffect, useState, type PropsWithChildren, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   RefreshControl,
@@ -15,8 +17,8 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { AlertCircle, ChevronRight, Inbox } from 'lucide-react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AlertCircle, ChevronRight, Inbox, X } from 'lucide-react-native';
 import { colors, fonts, radius, shadow } from '@/constants/theme';
 
 type ScreenProps = PropsWithChildren<{
@@ -25,6 +27,7 @@ type ScreenProps = PropsWithChildren<{
   onRefresh?: () => void;
   contentStyle?: ViewStyle;
   safeBottom?: boolean;
+  footer?: ReactNode;
   testID?: string;
 }>;
 
@@ -35,6 +38,7 @@ export function Screen({
   onRefresh,
   contentStyle,
   safeBottom = true,
+  footer,
   testID,
 }: ScreenProps) {
   const content = scroll ? (
@@ -70,6 +74,7 @@ export function Screen({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         {content}
+        {footer}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -118,6 +123,61 @@ export function Card({
   style,
 }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
   return <View style={[styles.card, style]}>{children}</View>;
+}
+
+export function PickerModal({
+  visible,
+  title,
+  onClose,
+  dismissible = true,
+  style,
+  children,
+}: PropsWithChildren<{
+  visible: boolean;
+  title: string;
+  onClose: () => void;
+  dismissible?: boolean;
+  style?: StyleProp<ViewStyle>;
+}>) {
+  const insets = useSafeAreaInsets();
+  // Android keeps KeyboardAvoidingView's padding after the keyboard hides, so only enable it while open.
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  useEffect(() => {
+    const shown = Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true));
+    const hidden = Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+  const close = () => {
+    if (dismissible) onClose();
+  };
+
+  return (
+    <Modal visible={visible} transparent statusBarTranslucent navigationBarTranslucent animationType="slide" onRequestClose={close}>
+      <KeyboardAvoidingView behavior="padding" enabled={Platform.OS === 'ios' || keyboardOpen} style={styles.modalBackdrop}>
+        <Pressable accessible={false} focusable={false} style={StyleSheet.absoluteFill} onPress={close} />
+        <View accessibilityViewIsModal style={[styles.modalSheet, style, { paddingBottom: insets.bottom }]}>
+          <View style={styles.modalHeader}>
+            <Text accessibilityRole="header" style={styles.modalTitle}>{title}</Text>
+            <Button
+              title=""
+              accessibilityLabel="Close"
+              variant="ghost"
+              compact
+              disabled={!dismissible}
+              onPress={close}
+              left={<X color={colors.text} size={21} />}
+            />
+          </View>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalContent}>
+            {children}
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
 }
 
 export function Label({ children, style }: PropsWithChildren<{ style?: TextStyle }>) {
@@ -252,11 +312,30 @@ export function StatTile({
   label,
   value,
   icon,
+  layout,
+  footer,
 }: {
   label: string;
   value: string | number;
   icon?: ReactNode;
+  layout?: 'dashboard';
+  footer?: ReactNode;
 }) {
+  if (layout === 'dashboard') {
+    return (
+      <Card style={[styles.statTile, styles.dashboardStatTile]}>
+        <View style={styles.dashboardStatHeading}>
+          {icon}
+          <Text style={styles.dashboardStatLabel}>{label}</Text>
+        </View>
+        <View style={styles.dashboardStatBottom}>
+          <Text style={[styles.statValue, styles.dashboardStatValue]}>{value}</Text>
+          {footer}
+        </View>
+      </Card>
+    );
+  }
+
   return (
     <Card style={styles.statTile}>
       <View style={styles.statTop}>
@@ -317,6 +396,11 @@ const styles = StyleSheet.create({
   pageTitle: { color: colors.text, fontFamily: fonts.sansBold, fontSize: 28, letterSpacing: -0.6 },
   pageSubtitle: { color: colors.textMuted, fontFamily: fonts.sans, fontSize: 14, lineHeight: 20 },
   card: { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: radius.lg, padding: 16, ...shadow },
+  modalBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.55)' },
+  modalSheet: { maxHeight: '80%', backgroundColor: colors.card, borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: 18 },
+  modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  modalTitle: { flexShrink: 1, color: colors.text, fontFamily: fonts.sansBold, fontSize: 20 },
+  modalContent: { gap: 10, paddingBottom: 20 },
   label: { color: colors.textMuted, fontFamily: fonts.monoSemibold, fontSize: 10, textTransform: 'uppercase', letterSpacing: 1.2, marginBottom: 7 },
   button: { minHeight: 48, borderRadius: radius.md, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1 },
   buttonCompact: { minHeight: 38, paddingHorizontal: 12, borderRadius: radius.sm },
@@ -343,6 +427,11 @@ const styles = StyleSheet.create({
   statTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   statValue: { color: colors.text, fontFamily: fonts.monoSemibold, fontSize: 21 },
   statLabel: { color: colors.textMuted, fontFamily: fonts.monoMedium, fontSize: 9, textTransform: 'uppercase', letterSpacing: 1, marginTop: 8 },
+  dashboardStatTile: { minWidth: 0, paddingHorizontal: 8, gap: 10 },
+  dashboardStatHeading: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  dashboardStatLabel: { flexShrink: 1, color: colors.textMuted, fontFamily: fonts.sansSemibold, fontSize: 12 },
+  dashboardStatBottom: { flexGrow: 1, flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 3 },
+  dashboardStatValue: { fontSize: 24 },
   rowLink: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 14, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth },
   rowIcon: { width: 38, height: 38, borderRadius: radius.md, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
   rowText: { flex: 1, gap: 3 },

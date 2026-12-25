@@ -91,21 +91,25 @@ export default function WorkoutEditorScreen() {
       <View style={styles.entries}>
         {entries.map((entry, index) => (
           <Card key={entry.exerciseId} style={styles.entry}>
-            <View style={styles.order}><Text style={styles.orderText}>{index + 1}</Text></View>
-            <View style={styles.entryName}><Text style={styles.exerciseName}>{nameFor(entry.exerciseId)}</Text></View>
-            <View style={styles.setStepper}>
-              <Pressable onPress={() => setEntries((current) => current.map((item, i) => i === index ? { ...item, defaultSets: Math.max(1, item.defaultSets - 1) } : item))} style={styles.stepButton}>
-                <Minus color={colors.textMuted} size={15} />
-              </Pressable>
-              <View style={styles.setCount}><Text style={styles.setCountValue}>{entry.defaultSets}</Text><Text style={styles.setCountLabel}>SETS</Text></View>
-              <Pressable onPress={() => setEntries((current) => current.map((item, i) => i === index ? { ...item, defaultSets: Math.min(99, item.defaultSets + 1) } : item))} style={styles.stepButton}>
-                <Plus color={colors.textMuted} size={15} />
-              </Pressable>
+            <View style={styles.entryHeading}>
+              <View style={styles.order}><Text style={styles.orderText}>{index + 1}</Text></View>
+              <View style={styles.entryName}><Text style={styles.exerciseName}>{nameFor(entry.exerciseId)}</Text></View>
             </View>
-            <View style={styles.entryActions}>
-              <Pressable disabled={index === 0} onPress={() => move(index, -1)} style={styles.iconButton}><ArrowUp color={index === 0 ? colors.border : colors.textMuted} size={17} /></Pressable>
-              <Pressable disabled={index === entries.length - 1} onPress={() => move(index, 1)} style={styles.iconButton}><ArrowDown color={index === entries.length - 1 ? colors.border : colors.textMuted} size={17} /></Pressable>
-              <Pressable onPress={() => setEntries((current) => current.filter((_, i) => i !== index))} style={styles.iconButton}><Trash2 color={colors.destructive} size={17} /></Pressable>
+            <View style={styles.entryControls}>
+              <View style={styles.setStepper}>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Fewer sets for ${nameFor(entry.exerciseId)}`} onPress={() => setEntries((current) => current.map((item, i) => i === index ? { ...item, defaultSets: Math.max(1, item.defaultSets - 1) } : item))} style={styles.stepButton}>
+                  <Minus color={colors.textMuted} size={15} />
+                </Pressable>
+                <View style={styles.setCount}><Text style={styles.setCountValue}>{entry.defaultSets}</Text><Text style={styles.setCountLabel}>SETS</Text></View>
+                <Pressable accessibilityRole="button" accessibilityLabel={`More sets for ${nameFor(entry.exerciseId)}`} onPress={() => setEntries((current) => current.map((item, i) => i === index ? { ...item, defaultSets: Math.min(99, item.defaultSets + 1) } : item))} style={styles.stepButton}>
+                  <Plus color={colors.textMuted} size={15} />
+                </Pressable>
+              </View>
+              <View style={styles.entryActions}>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Move ${nameFor(entry.exerciseId)} up`} accessibilityState={{ disabled: index === 0 }} disabled={index === 0} onPress={() => move(index, -1)} style={styles.iconButton}><ArrowUp color={index === 0 ? colors.border : colors.textMuted} size={17} /></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Move ${nameFor(entry.exerciseId)} down`} accessibilityState={{ disabled: index === entries.length - 1 }} disabled={index === entries.length - 1} onPress={() => move(index, 1)} style={styles.iconButton}><ArrowDown color={index === entries.length - 1 ? colors.border : colors.textMuted} size={17} /></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${nameFor(entry.exerciseId)}`} onPress={() => setEntries((current) => current.filter((_, i) => i !== index))} style={styles.iconButton}><Trash2 color={colors.destructive} size={17} /></Pressable>
+              </View>
             </View>
           </Card>
         ))}
@@ -124,16 +128,18 @@ const styles = StyleSheet.create({
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 37, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: 12 },
   chipText: { color: colors.text, fontFamily: fonts.sansMedium, fontSize: 12 },
   entries: { gap: 9 },
-  entry: { padding: 11, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  entry: { padding: 11, gap: 9 },
+  entryHeading: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  entryControls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 9 },
   order: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryMuted, borderWidth: 1, borderColor: colors.primary },
   orderText: { color: colors.primary, fontFamily: fonts.monoSemibold, fontSize: 11 },
   entryName: { flex: 1 },
   exerciseName: { color: colors.text, fontFamily: fonts.sansSemibold, fontSize: 14 },
   setStepper: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: radius.sm, overflow: 'hidden' },
-  stepButton: { width: 29, height: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
-  setCount: { width: 38, height: 36, alignItems: 'center', justifyContent: 'center', borderLeftWidth: 1, borderRightWidth: 1, borderColor: colors.border },
+  stepButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface },
+  setCount: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderLeftWidth: 1, borderRightWidth: 1, borderColor: colors.border },
   setCountValue: { color: colors.text, fontFamily: fonts.monoSemibold, fontSize: 13 },
   setCountLabel: { color: colors.textMuted, fontFamily: fonts.mono, fontSize: 6 },
   entryActions: { flexDirection: 'row' },
-  iconButton: { width: 30, height: 36, alignItems: 'center', justifyContent: 'center' },
+  iconButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
 });
