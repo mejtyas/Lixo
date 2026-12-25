@@ -12,6 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { AutoFinishWorkouts } from '@/components/auto-finish-workouts';
 import { colors } from '@/constants/theme';
 import { installWebAlert } from '@/lib/web-alert';
 import { DatabaseProvider } from '@/providers/database-provider';
@@ -43,6 +44,7 @@ export default function RootLayout() {
         <AppQueryProvider>
           <StatusBar style="light" />
           <DatabaseProvider>
+            <AutoFinishWorkouts />
             <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }} />
           </DatabaseProvider>
         </AppQueryProvider>

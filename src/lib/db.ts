@@ -1,4 +1,5 @@
 import * as SQLite from 'expo-sqlite';
+import { migrateIdleSessions } from '@/lib/idle-sessions';
 
 export type SqlValue = string | number | null;
 
@@ -16,7 +17,7 @@ export const DATABASE_NAME = 'lixo.db';
  * Ordered schema migrations. Each entry moves the database from version `index` to `index + 1`
  * (tracked in `PRAGMA user_version`). Never edit a shipped entry; append a new one instead.
  */
-const MIGRATIONS: string[] = [
+const MIGRATIONS: (string | ((db: Database) => Promise<void>))[] = [
   `
   CREATE TABLE exercises (
     id TEXT PRIMARY KEY NOT NULL,
@@ -92,6 +93,7 @@ const MIGRATIONS: string[] = [
     created_at TEXT NOT NULL
   );
   `,
+  migrateIdleSessions,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -106,7 +108,8 @@ export async function migrateDatabase(db: Database) {
   for (const [offset, migration] of MIGRATIONS.slice(current).entries()) {
     await db.execAsync('BEGIN IMMEDIATE;');
     try {
-      await db.execAsync(migration);
+      if (typeof migration === 'string') await db.execAsync(migration);
+      else await migration(db);
       await db.execAsync(`PRAGMA user_version = ${current + offset + 1};`);
       await db.execAsync('COMMIT;');
     } catch (cause) {

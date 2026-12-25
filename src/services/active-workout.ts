@@ -1,5 +1,6 @@
 import { createId, getDatabase, nowIso, transaction, type Database } from '@/lib/db';
 import { displayName } from '@/lib/format';
+import { IDLE_LIMIT_MS } from '@/lib/idle-sessions';
 import { parseJson } from '@/lib/json';
 import { clampKg, clampReps, isLoggedSetReps } from '@/lib/validation';
 import { parseWarmupSettings, type WarmupSettings } from '@/lib/warmup';
@@ -105,6 +106,14 @@ async function writeRestRow(db: Database, sessionId: string, row: RestRow) {
     [row.rest_target_ms, row.rest_ends_at, row.rest_paused_remaining_ms, sessionId],
   );
   return row;
+}
+
+/** Restarts the idle countdown that `finishIdleWorkouts` measures. */
+async function markLogged(db: Database, sessionId: string) {
+  await db.runAsync('UPDATE workout_sessions SET last_logged_at = ? WHERE id = ? AND ended_at IS NULL', [
+    nowIso(),
+    sessionId,
+  ]);
 }
 
 const CLEARED_REST: RestRow = { rest_target_ms: null, rest_ends_at: null, rest_paused_remaining_ms: null };
@@ -267,27 +276,38 @@ async function recordFirstLog(db: Database, sessionExerciseId: string) {
 }
 
 export async function persistActiveSet(setId: string, patch: SetPatch) {
-  const assignments: string[] = [];
+  const columns: string[] = [];
   const values: (number | null)[] = [];
   if (patch.kg !== undefined) {
-    assignments.push('kg = ?');
+    columns.push('kg');
     values.push(clampKg(patch.kg) ?? null);
   }
   if (patch.reps !== undefined) {
-    assignments.push('reps = ?');
+    columns.push('reps');
     values.push(clampReps(patch.reps) ?? null);
   }
   if (patch.completed !== undefined) {
-    assignments.push('completed = ?');
+    columns.push('completed');
     values.push(patch.completed ? 1 : 0);
   }
-  if (assignments.length === 0) return;
+  if (columns.length === 0) return;
   await transaction(async (db) => {
     const set = requireRow(
-      await db.getFirstAsync<{ session_exercise_id: string }>('SELECT session_exercise_id FROM session_sets WHERE id = ?', [setId]),
+      await db.getFirstAsync<{ session_exercise_id: string; workout_session_id: string }>(
+        `SELECT ss.session_exercise_id, se.workout_session_id
+           FROM session_sets ss JOIN session_exercises se ON se.id = ss.session_exercise_id
+          WHERE ss.id = ?`,
+        [setId],
+      ),
       'Set not found.',
     );
-    await db.runAsync(`UPDATE session_sets SET ${assignments.join(', ')} WHERE id = ?`, [...values, setId]);
+    // Only real changes are written: screens re-save unchanged values, which must not count as activity.
+    const { changes } = await db.runAsync(
+      `UPDATE session_sets SET ${columns.map((column) => `${column} = ?`).join(', ')}
+        WHERE id = ? AND (${columns.map((column) => `${column} IS NOT ?`).join(' OR ')})`,
+      [...values, setId, ...values],
+    );
+    if (changes > 0) await markLogged(db, set.workout_session_id);
     if (patch.kg !== undefined || patch.reps !== undefined) await recordFirstLog(db, set.session_exercise_id);
   });
 }
@@ -303,6 +323,11 @@ export async function addSet(sessionExerciseId: string): Promise<ActiveSet> {
       'INSERT INTO session_sets (id, session_exercise_id, set_index, kg, reps, completed) VALUES (?, ?, ?, NULL, NULL, 0)',
       [set.id, sessionExerciseId, set.setIndex],
     );
+    const owner = await db.getFirstAsync<{ workout_session_id: string }>(
+      'SELECT workout_session_id FROM session_exercises WHERE id = ?',
+      [sessionExerciseId],
+    );
+    if (owner) await markLogged(db, owner.workout_session_id);
     return set;
   });
 }
@@ -339,6 +364,7 @@ export async function addExerciseToActiveSession(
       'INSERT INTO session_sets (id, session_exercise_id, set_index, kg, reps, completed) VALUES (?, ?, 0, NULL, NULL, 0)',
       [createId(), sessionExerciseId],
     );
+    await markLogged(db, sessionId);
   });
 }
 
@@ -396,6 +422,7 @@ export async function applyRestTimerOperation(sessionId: string, operation: Rest
          VALUES (?, ?, ?, NULL, ?)`,
         [createId(), sessionId, now.toISOString(), durationMs],
       );
+      await markLogged(db, sessionId);
       return mapRestRow(
         await writeRestRow(db, sessionId, {
           rest_target_ms: durationMs,
@@ -431,14 +458,18 @@ export async function applyRestTimerOperation(sessionId: string, operation: Rest
   });
 }
 
+async function dropUnfinishedSets(db: Database, sessionId: string) {
+  await db.runAsync(
+    `DELETE FROM session_sets
+      WHERE session_exercise_id IN (SELECT id FROM session_exercises WHERE workout_session_id = ?)
+        AND (reps IS NULL OR reps < 1)`,
+    [sessionId],
+  );
+}
+
 export async function endActiveWorkout(sessionId: string) {
   await transaction(async (db) => {
-    await db.runAsync(
-      `DELETE FROM session_sets
-        WHERE session_exercise_id IN (SELECT id FROM session_exercises WHERE workout_session_id = ?)
-          AND (reps IS NULL OR reps < 1)`,
-      [sessionId],
-    );
+    await dropUnfinishedSets(db, sessionId);
     const endedAt = nowIso();
     await sealOpenRestPeriods(db, sessionId, endedAt);
     // Close the requested session and any other zombie session left open.
@@ -448,5 +479,44 @@ export async function endActiveWorkout(sessionId: string) {
         WHERE ended_at IS NULL`,
       [endedAt],
     );
+  });
+}
+
+/**
+ * Closes workouts the user forgot to stop: nothing logged for `IDLE_LIMIT_MS` ends them at the last log.
+ * A workout without a single logged set has nothing worth keeping and is discarded.
+ * Returns the ids of the sessions that are no longer active.
+ */
+export async function finishIdleWorkouts(now = Date.now()): Promise<string[]> {
+  const cutoff = new Date(now - IDLE_LIMIT_MS).toISOString();
+  return transaction(async (db) => {
+    const idle = await db.getAllAsync<{ id: string; last_logged_at: string | null }>(
+      'SELECT id, last_logged_at FROM workout_sessions WHERE ended_at IS NULL AND COALESCE(last_logged_at, started_at) < ?',
+      [cutoff],
+    );
+    for (const session of idle) {
+      await dropUnfinishedSets(db, session.id);
+      const logged = await db.getFirstAsync<{ found: number }>(
+        `SELECT 1 AS found FROM session_sets ss JOIN session_exercises se ON se.id = ss.session_exercise_id
+          WHERE se.workout_session_id = ? LIMIT 1`,
+        [session.id],
+      );
+      if (!logged || !session.last_logged_at) {
+        await db.runAsync('DELETE FROM workout_sessions WHERE id = ?', [session.id]);
+        continue;
+      }
+      await db.runAsync(
+        `UPDATE session_rest_periods SET ended_at = MAX(started_at, ?)
+          WHERE workout_session_id = ? AND (ended_at IS NULL OR ended_at > ?)`,
+        [session.last_logged_at, session.id, session.last_logged_at],
+      );
+      await db.runAsync(
+        `UPDATE workout_sessions
+            SET ended_at = ?, rest_target_ms = NULL, rest_ends_at = NULL, rest_paused_remaining_ms = NULL
+          WHERE id = ?`,
+        [session.last_logged_at, session.id],
+      );
+    }
+    return idle.map((session) => session.id);
   });
 }
