@@ -78,6 +78,8 @@ npm run build:all
 npm run submit:ios      # uploads the latest iOS production build to TestFlight
 ```
 
+`submit:ios` reads an App Store Connect API key from the `ASC_PRIVATE_KEY_PATH`, `ASC_ISSUER_ID` and `ASC_KEY_ID` environment variables. Keep them in the git-ignored `.env.local` and load it first (Git Bash: `set -a; . ./.env.local; set +a`).
+
 The iOS bundle identifier is `com.fitflow.lixo` (App Store Connect app "Lixo Fitness", Apple ID `6792464629`). The Android package is `com.mejtyas.lixo`. Production credentials remain managed by the owning Expo/Apple/Google accounts and are intentionally not committed.
 
 ## Data and failure safety

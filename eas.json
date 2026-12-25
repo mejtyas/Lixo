@@ -34,7 +34,10 @@
     "production": {
       "ios": {
         "ascAppId": "6792464629",
-        "appleTeamId": "YNT4VA34UV"
+        "appleTeamId": "YNT4VA34UV",
+        "ascApiKeyPath": "$ASC_PRIVATE_KEY_PATH",
+        "ascApiKeyIssuerId": "$ASC_ISSUER_ID",
+        "ascApiKeyId": "$ASC_KEY_ID"
       }
     }
   }
