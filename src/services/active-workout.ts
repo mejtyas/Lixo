@@ -2,6 +2,7 @@ import { createId, getDatabase, nowIso, transaction, type Database } from '@/lib
 import { displayName } from '@/lib/format';
 import { IDLE_LIMIT_MS } from '@/lib/idle-sessions';
 import { parseJson } from '@/lib/json';
+import { takeRestActions } from '@/lib/rest-activity';
 import { clampKg, clampReps, isLoggedSetReps } from '@/lib/validation';
 import { parseWarmupSettings, type WarmupSettings } from '@/lib/warmup';
 import { LixoError, requireRow } from '@/services/shared';
@@ -108,18 +109,23 @@ async function writeRestRow(db: Database, sessionId: string, row: RestRow) {
   return row;
 }
 
+export async function hasActiveWorkout() {
+  const db = await getDatabase();
+  return !!(await db.getFirstAsync<{ id: string }>('SELECT id FROM workout_sessions WHERE ended_at IS NULL LIMIT 1', []));
+}
+
 /** Restarts the idle countdown that `finishIdleWorkouts` measures. */
-async function markLogged(db: Database, sessionId: string) {
-  await db.runAsync('UPDATE workout_sessions SET last_logged_at = ? WHERE id = ? AND ended_at IS NULL', [
-    nowIso(),
-    sessionId,
-  ]);
+async function markLogged(db: Database, sessionId: string, at = nowIso()) {
+  await db.runAsync(
+    'UPDATE workout_sessions SET last_logged_at = MAX(COALESCE(last_logged_at, ?), ?) WHERE id = ? AND ended_at IS NULL',
+    [at, at, sessionId],
+  );
 }
 
 const CLEARED_REST: RestRow = { rest_target_ms: null, rest_ends_at: null, rest_paused_remaining_ms: null };
 
-async function clearExpiredRest(db: Database, sessionId: string, row: RestRow) {
-  if (!row.rest_ends_at || new Date(row.rest_ends_at).getTime() > Date.now()) return mapRestRow(row);
+async function clearExpiredRest(db: Database, sessionId: string, row: RestRow, now = Date.now()) {
+  if (!row.rest_ends_at || new Date(row.rest_ends_at).getTime() > now) return mapRestRow(row);
   await sealOpenRestPeriods(db, sessionId, row.rest_ends_at);
   await writeRestRow(db, sessionId, CLEARED_REST);
   return { ...IDLE_REST };
@@ -128,6 +134,7 @@ async function clearExpiredRest(db: Database, sessionId: string, row: RestRow) {
 type SessionRow = RestRow & { id: string; started_at: string; workout_name: string | null };
 
 export async function fetchActiveWorkout(selectedSessionId?: string | null): Promise<ActiveWorkoutData | null> {
+  await applyLockScreenRestActions();
   const db = await getDatabase();
   const sessionSelect = `SELECT ws.id, ws.started_at, w.name AS workout_name,
            ws.rest_target_ms, ws.rest_ends_at, ws.rest_paused_remaining_ms
@@ -392,7 +399,30 @@ export type RestTimerOperation =
   | { kind: 'restart' }
   | { kind: 'stop' };
 
-export async function applyRestTimerOperation(sessionId: string, operation: RestTimerOperation): Promise<RestTimerState> {
+let lockScreenQueue: Promise<void> = Promise.resolve();
+
+/**
+ * Stores the buttons pressed on the iOS lock screen, each at the time it was pressed. Call it before
+ * anything that reads or changes the rest timer or decides whether a workout is idle.
+ */
+export function applyLockScreenRestActions(): Promise<void> {
+  lockScreenQueue = lockScreenQueue.catch(() => undefined).then(async () => {
+    for (const action of takeRestActions()) {
+      const operation: RestTimerOperation =
+        action.kind === 'start' ? { kind: 'start', durationMs: action.durationMs ?? 0 } : { kind: action.kind };
+      // A press for a workout that has since ended has nothing left to change.
+      await applyRestTimerOperation(action.sessionId, operation, action.at).catch(() => undefined);
+    }
+  });
+  return lockScreenQueue;
+}
+
+/** `at` is when the operation happened, which is in the past for lock screen buttons. */
+export async function applyRestTimerOperation(
+  sessionId: string,
+  operation: RestTimerOperation,
+  at = Date.now(),
+): Promise<RestTimerState> {
   return transaction(async (db) => {
     const row = requireRow(
       await db.getFirstAsync<RestRow>(
@@ -401,13 +431,16 @@ export async function applyRestTimerOperation(sessionId: string, operation: Rest
       ),
       'Active session not found.',
     );
-    if (row.rest_ends_at && new Date(row.rest_ends_at).getTime() <= Date.now()) {
-      return clearExpiredRest(db, sessionId, row);
+    const atIso = new Date(at).toISOString();
+    if (row.rest_ends_at && new Date(row.rest_ends_at).getTime() <= at) {
+      const cleared = await clearExpiredRest(db, sessionId, row, at);
+      // A new rest may follow one that has already run out.
+      if (operation.kind !== 'start') return cleared;
     }
     if (operation.kind === 'pull') return mapRestRow(row);
 
     if (operation.kind === 'stop') {
-      await sealOpenRestPeriods(db, sessionId);
+      await sealOpenRestPeriods(db, sessionId, atIso);
       return mapRestRow(await writeRestRow(db, sessionId, CLEARED_REST));
     }
 
@@ -415,18 +448,17 @@ export async function applyRestTimerOperation(sessionId: string, operation: Rest
       const durationMs =
         operation.kind === 'start' ? Math.max(1000, Math.floor(operation.durationMs)) : row.rest_target_ms;
       if (!durationMs) throw new LixoError('No rest target to restart.');
-      const now = new Date();
-      await sealOpenRestPeriods(db, sessionId, now.toISOString());
+      await sealOpenRestPeriods(db, sessionId, atIso);
       await db.runAsync(
         `INSERT INTO session_rest_periods (id, workout_session_id, started_at, ended_at, planned_target_ms)
          VALUES (?, ?, ?, NULL, ?)`,
-        [createId(), sessionId, now.toISOString(), durationMs],
+        [createId(), sessionId, atIso, durationMs],
       );
-      await markLogged(db, sessionId);
+      await markLogged(db, sessionId, atIso);
       return mapRestRow(
         await writeRestRow(db, sessionId, {
           rest_target_ms: durationMs,
-          rest_ends_at: new Date(now.getTime() + durationMs).toISOString(),
+          rest_ends_at: new Date(at + durationMs).toISOString(),
           rest_paused_remaining_ms: null,
         }),
       );
@@ -438,20 +470,20 @@ export async function applyRestTimerOperation(sessionId: string, operation: Rest
         await writeRestRow(db, sessionId, {
           rest_target_ms: row.rest_target_ms,
           rest_ends_at: null,
-          rest_paused_remaining_ms: Math.max(0, new Date(row.rest_ends_at).getTime() - Date.now()),
+          rest_paused_remaining_ms: Math.max(0, new Date(row.rest_ends_at).getTime() - at),
         }),
       );
     }
 
     if (row.rest_paused_remaining_ms === null || row.rest_target_ms === null) return mapRestRow(row);
     if (row.rest_paused_remaining_ms <= 0) {
-      await sealOpenRestPeriods(db, sessionId);
+      await sealOpenRestPeriods(db, sessionId, atIso);
       return mapRestRow(await writeRestRow(db, sessionId, CLEARED_REST));
     }
     return mapRestRow(
       await writeRestRow(db, sessionId, {
         rest_target_ms: row.rest_target_ms,
-        rest_ends_at: new Date(Date.now() + row.rest_paused_remaining_ms).toISOString(),
+        rest_ends_at: new Date(at + row.rest_paused_remaining_ms).toISOString(),
         rest_paused_remaining_ms: null,
       }),
     );
@@ -468,6 +500,7 @@ async function dropUnfinishedSets(db: Database, sessionId: string) {
 }
 
 export async function endActiveWorkout(sessionId: string) {
+  await applyLockScreenRestActions();
   await transaction(async (db) => {
     await dropUnfinishedSets(db, sessionId);
     const endedAt = nowIso();
@@ -488,6 +521,7 @@ export async function endActiveWorkout(sessionId: string) {
  * Returns the ids of the sessions that are no longer active.
  */
 export async function finishIdleWorkouts(now = Date.now()): Promise<string[]> {
+  await applyLockScreenRestActions();
   const cutoff = new Date(now - IDLE_LIMIT_MS).toISOString();
   return transaction(async (db) => {
     const idle = await db.getAllAsync<{ id: string; last_logged_at: string | null }>(

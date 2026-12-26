@@ -3,7 +3,8 @@ import { useEffect } from 'react';
 import { AppState } from 'react-native';
 import { clearActiveMirror } from '@/lib/active-mirror';
 import { queryKeys } from '@/lib/query-keys';
-import { finishIdleWorkouts } from '@/services/active-workout';
+import { endRestActivity } from '@/lib/rest-activity';
+import { finishIdleWorkouts, hasActiveWorkout } from '@/services/active-workout';
 
 const CHECK_INTERVAL_MS = 60_000;
 
@@ -15,6 +16,8 @@ export function AutoFinishWorkouts() {
     const check = async () => {
       try {
         const finished = await finishIdleWorkouts();
+        // Covers every way a workout can disappear, so the lock screen never outlives it.
+        if (!(await hasActiveWorkout())) endRestActivity();
         if (!finished.length) return;
         await Promise.all(finished.map(clearActiveMirror));
         await queryClient.invalidateQueries({ queryKey: queryKeys.all });

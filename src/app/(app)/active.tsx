@@ -13,9 +13,10 @@ import {
   StopCircle,
   Trash2,
 } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -28,6 +29,8 @@ import { colors, fonts, radius, shadow } from '@/constants/theme';
 import { formatDaysSince, formatDurationMs, formatNumber, formatRestMs } from '@/lib/format';
 import { REST_PRESET_SECONDS } from '@/lib/preferences';
 import { queryKeys } from '@/lib/query-keys';
+import { syncRestActivity, type RestActivityState } from '@/lib/rest-activity';
+import { buildRestActivityState } from '@/lib/rest-activity-state';
 import { computeWarmupPair, topSetKgFromPastSessions } from '@/lib/warmup';
 import { useActiveWorkout } from '@/hooks/use-active-workout';
 import {
@@ -85,6 +88,24 @@ function ActiveWorkoutContent({
   const remainingExercises = data.availableExercises.filter(
     (option) => !workout.exercises.some((exercise) => exercise.exerciseId === option.id),
   );
+
+  // A string, so the lock screen is only updated when something it shows changes.
+  const lockScreen = JSON.stringify(
+    buildRestActivityState({
+      sessionId: data.sessionId,
+      workoutName: data.workoutName,
+      exercises: workout.exercises,
+      selectedId: current?.id ?? null,
+      rest: workout.rest,
+      restDurations: workout.restDurations,
+      defaultRestSeconds: workout.defaultRestSeconds,
+    }),
+  );
+  useEffect(() => {
+    // In the background the lock screen buttons are ahead of this screen.
+    if (!workout.restSynced || AppState.currentState === 'background') return;
+    syncRestActivity(JSON.parse(lockScreen) as RestActivityState);
+  }, [lockScreen, workout.restSynced]);
 
   const addExerciseMutation = useMutation({
     mutationFn: async (exerciseId: string) => {

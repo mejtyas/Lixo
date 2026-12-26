@@ -13,8 +13,10 @@ module.exports = ({ config }) => ({
   ios: {
     supportsTablet: true,
     bundleIdentifier: 'com.fitflow.lixo',
+    appleTeamId: 'YNT4VA34UV',
     infoPlist: {
       ITSAppUsesNonExemptEncryption: false,
+      NSSupportsLiveActivities: true,
     },
   },
   android: {
@@ -34,6 +36,7 @@ module.exports = ({ config }) => ({
     'expo-router',
     ['expo-notifications', { defaultChannel: 'rest-timers' }],
     '@react-native-community/datetimepicker',
+    '@bacons/apple-targets',
     [
       'expo-splash-screen',
       {

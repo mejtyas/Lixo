@@ -9,9 +9,11 @@ import {
 } from '@/lib/active-mirror';
 import { cancelRestNotification, scheduleRestCompleteNotification, signalRestComplete } from '@/lib/notifications';
 import { getDefaultRestSeconds } from '@/lib/preferences';
+import { endRestActivity, onRestAction } from '@/lib/rest-activity';
 import { isLoggedSetReps } from '@/lib/validation';
 import {
   addSet,
+  applyLockScreenRestActions,
   applyRestTimerOperation,
   deleteSet,
   endActiveWorkout,
@@ -36,6 +38,8 @@ function mergeMirror(exercises: ActiveExercise[], sets: Record<string, MirrorSet
 export function useActiveWorkout(data: ActiveWorkoutData) {
   const [exercises, setExercises] = useState(data.exercises);
   const [rest, setRest] = useState<RestTimerState>(data.rest);
+  // `data` can be cached, so the timer is only trusted once it has been read again.
+  const [restSynced, setRestSynced] = useState(false);
   const [restDurations, setRestDurations] = useState<Record<string, number>>({});
   const [defaultRestSeconds, setDefaultRestSeconds] = useState(150);
   const [elapsedMs, setElapsedMs] = useState(() => Date.now() - new Date(data.startedAt).getTime());
@@ -48,8 +52,6 @@ export function useActiveWorkout(data: ActiveWorkoutData) {
   const removingSetRef = useRef(new Set<string>());
   const restBusyRef = useRef(false);
   const finishedRef = useRef(false);
-  const restNotificationRef = useRef<string | null>(null);
-  const alarmConsumedRef = useRef(false);
   const mirrorWriteRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const exercisesRef = useRef(exercises);
   const restRef = useRef(rest);
@@ -153,23 +155,23 @@ export function useActiveWorkout(data: ActiveWorkoutData) {
       restBusyRef.current = true;
       try {
         const previous = restRef.current;
+        await applyLockScreenRestActions();
         const next = await applyRestTimerOperation(data.sessionId, operation);
         setRest(next);
         restRef.current = next;
-        if (operation.kind !== 'pull') alarmConsumedRef.current = false;
+        setRestSynced(true);
         try {
-          await cancelRestNotification(restNotificationRef.current);
-          restNotificationRef.current = null;
+          await cancelRestNotification();
           if (next.targetMs !== null && !next.paused && next.remainingMs > 0) {
-            restNotificationRef.current = await scheduleRestCompleteNotification(next.remainingMs / 1000);
+            await scheduleRestCompleteNotification(next.remainingMs / 1000);
           }
         } catch {
-          restNotificationRef.current = null;
+          // The timer still works without the alert.
         }
         if (previous.targetMs !== null && next.targetMs === null && operation.kind === 'pull') {
           await signalRestComplete();
         }
-        persistMirror();
+        if (operation.kind !== 'pull') persistMirror();
         return next;
       } catch (cause) {
         setError(errorMessage(cause, 'Could not update the rest timer.'));
@@ -187,14 +189,16 @@ export function useActiveWorkout(data: ActiveWorkoutData) {
       const remainingMs = Math.max(0, new Date(rest.endsAt!).getTime() - Date.now());
       setRest((current) => ({ ...current, remainingMs }));
       restRef.current = { ...restRef.current, remainingMs };
-      if (remainingMs === 0 && !alarmConsumedRef.current) {
-        alarmConsumedRef.current = true;
-        void signalRestComplete();
-        void applyRest({ kind: 'stop' });
-      }
+      // `pull` rather than `stop`: the lock screen may have changed the timer meanwhile.
+      if (remainingMs === 0) void applyRest({ kind: 'pull' });
     }, 250);
     return () => clearInterval(timer);
   }, [applyRest, rest.endsAt, rest.paused, rest.targetMs]);
+
+  useEffect(() => {
+    void applyRest({ kind: 'pull' });
+    return onRestAction(() => void applyRest({ kind: 'pull' }));
+  }, [applyRest]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -368,9 +372,10 @@ export function useActiveWorkout(data: ActiveWorkoutData) {
       if (!(await flushAll())) {
         throw new Error('Some sets could not be synced. Check your connection and try finishing again.');
       }
-      await cancelRestNotification(restNotificationRef.current);
+      await cancelRestNotification();
       await endActiveWorkout(data.sessionId);
       finishedRef.current = true;
+      endRestActivity();
       if (mirrorWriteRef.current) clearTimeout(mirrorWriteRef.current);
       mirrorWriteRef.current = null;
       snapshotsRef.current.clear();
@@ -398,6 +403,7 @@ export function useActiveWorkout(data: ActiveWorkoutData) {
     exercises,
     setExercises,
     rest,
+    restSynced,
     restDurations,
     defaultRestSeconds,
     elapsedMs,

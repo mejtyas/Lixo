@@ -27,6 +27,7 @@ jest.mock('@/lib/notifications', () => ({
 
 jest.mock('@/services/active-workout', () => ({
   addSet: jest.fn(),
+  applyLockScreenRestActions: jest.fn(async () => undefined),
   applyRestTimerOperation: jest.fn(async () => ({
     targetMs: null,
     remainingMs: 0,

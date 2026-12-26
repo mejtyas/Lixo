@@ -82,6 +82,14 @@ npm run submit:ios      # uploads the latest iOS production build to TestFlight
 
 The iOS bundle identifier is `com.fitflow.lixo` (App Store Connect app "Lixo Fitness", Apple ID `6792464629`). The Android package is `com.mejtyas.lixo`. Production credentials remain managed by the owning Expo/Apple/Google accounts and are intentionally not committed.
 
+## Rest timer on the iOS lock screen
+
+During a workout, iOS 17+ shows a Live Activity with the rest countdown, the next set and exercise, and start, pause, resume and finish buttons. The widget and the button intents live in `targets/rest-activity` (added to the Xcode project by `@bacons/apple-targets`), and `modules/rest-activity` is the bridge to JavaScript. The buttons run natively, so they work while the app is suspended; the app stores each press with its original time the next time it runs (`applyLockScreenRestActions`).
+
+It needs a signed iOS build. Expo Go and Android do not include it and run without it.
+
+The first build of a new iOS extension target needs `eas build` without `--non-interactive`, so EAS can assign the existing distribution certificate to it.
+
 ## Data and failure safety
 
 Data is stored in `lixo.db`, a SQLite database in the app's sandbox. The schema lives in `src/lib/db.ts`; each release appends migrations there and the app upgrades the database on launch using `PRAGMA user_version`. Never edit a shipped migration. Every mutation runs in an immediate transaction through one serialized write queue, and foreign keys cascade session, set and rest-period deletes. Exercises that appear in workout history cannot be deleted.
@@ -99,6 +107,7 @@ On web, `expo-sqlite` uses wa-sqlite with OPFS: `metro.config.js` adds the `.was
 - `src/hooks` — active-workout state, local recovery, debounced persistence, and timer orchestration
 - `src/services` — typed SQLite queries and mutations
 - `src/lib` — database and migrations (`db.ts`), validation, metrics, formatting, notifications
+- `targets`, `modules` — the iOS Live Activity widget and its native bridge
 - `__tests__` — Jest unit, component, and service tests; service tests run against an in-memory SQLite database (`jest/node-sqlite.ts`, Node's built-in `node:sqlite`)
 
 ## Release checklist
