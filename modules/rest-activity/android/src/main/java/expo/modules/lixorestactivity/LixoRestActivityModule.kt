@@ -1,10 +1,6 @@
 package expo.modules.lixorestactivity
 
-import android.annotation.SuppressLint
 import android.app.AlarmManager
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -12,118 +8,153 @@ import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.lang.ref.WeakReference
+import org.json.JSONArray
+import org.json.JSONObject
 
 class LixoRestActivityModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("LixoRestActivity")
+    Events("onRestAction")
+    OnStartObserving { RestCard.observer = WeakReference(this@LixoRestActivityModule) }
+    OnStopObserving { RestCard.observer = null }
 
-    Function<Boolean, Double?, Double?>("syncAndroid") { endsAtMs, pausedRemainingMs ->
+    Function("sync") { json: String ->
+      appContext.reactContext?.let { RestCard.summary(it.applicationContext, JSONObject(json)) }
+    }
+
+    Function<Boolean, Double?, Double?>("syncAndroid") { deadline, paused ->
       val context = appContext.reactContext ?: return@Function false
-      syncNotification(context, endsAtMs?.toLong(), pausedRemainingMs?.toLong())
-      true
+      RestCard.timer(context.applicationContext, deadline?.toLong(), paused?.toLong())
+    }
+
+    Function("takeActions") {
+      appContext.reactContext?.let { RestCard.takeActions(it) } ?: "[]"
     }
 
     Function("end") {
-      appContext.reactContext?.let { syncNotification(it, null, null) }
+      appContext.reactContext?.let { RestCard.end(it) }
     }
   }
 
-  // Notification permission is requested by the existing rest alert flow. It can be revoked
-  // between the check and notify(), so handle that race without interrupting the timer.
-  @SuppressLint("MissingPermission")
-  @Suppress("DEPRECATION")
-  private fun syncNotification(context: Context, endsAt: Long?, pausedRemaining: Long?) {
-    val manager = context.getSystemService(NotificationManager::class.java) ?: return
-    val remaining = endsAt?.minus(System.currentTimeMillis()) ?: pausedRemaining ?: 0L
-    val clear = remaining <= 0 || !manager.areNotificationsEnabled()
-    if (clear || endsAt == null) {
-      // Remove the previous deadline before posting a paused notification.
-      manager.cancel(NOTIFICATION_ID)
-      RestNotificationExpiry.cancel(context)
-      if (clear) return
-    }
-
-    val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      manager.createNotificationChannel(
-        NotificationChannel(CHANNEL_ID, "Running rest timer", NotificationManager.IMPORTANCE_LOW)
-      )
-      Notification.Builder(context, CHANNEL_ID).apply {
-        if (endsAt != null) setTimeoutAfter(remaining)
-      }
-    } else {
-      Notification.Builder(context)
-    }
-
-    notification
-      .setSmallIcon(R.drawable.lixo_rest_timer)
-      .setContentTitle(if (endsAt != null) "Rest timer" else "Rest timer paused")
-      .setOngoing(true)
-      .setOnlyAlertOnce(true)
-
-    if (endsAt != null) {
-      // SystemUI updates this countdown even while React Native is suspended.
-      notification.setWhen(endsAt).setShowWhen(true)
-        .setUsesChronometer(true).setChronometerCountDown(true)
-    } else {
-      val seconds = (remaining + 999) / 1000
-      notification.setShowWhen(false)
-        .setContentText("${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')} remaining")
-    }
-
-    try {
-      manager.notify(NOTIFICATION_ID, notification.openLixo(context).build())
-      if (endsAt != null) {
-        manager.cancel(COMPLETE_ID)
-        RestNotificationExpiry.schedule(context, endsAt)
-      }
-    } catch (_: SecurityException) {
-      // The user revoked notification permission.
-    }
-  }
-
-  private companion object {
-    const val CHANNEL_ID = "rest-timer-progress"
-  }
+  fun changed() = sendEvent("onRestAction", emptyMap<String, Any>())
 }
 
-private const val NOTIFICATION_ID = 7412
-private const val COMPLETE_ID = 7413
+// Keep the exercise summary independent of the clock. Selecting a different exercise
+// must not reset an alarm or overwrite a button pressed while React was suspended.
+private object RestCard {
+  @Volatile var observer: WeakReference<LixoRestActivityModule>? = null
+  private val refresh = Handler(Looper.getMainLooper())
+  private fun prefs(context: Context) = context.getSharedPreferences("lixo-rest", Context.MODE_PRIVATE)
+  private fun read(context: Context) = prefs(context).getString("card", null)?.let { JSONObject(it) }
 
-private fun Notification.Builder.openLixo(context: Context) = apply {
-  context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { intent ->
-    setContentIntent(PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE))
+  @Synchronized fun summary(context: Context, data: JSONObject) {
+    val old = read(context)
+    if (old != null && old.getString("sessionId") == data.getString("sessionId")) {
+      for (key in listOf("endsAtMs", "pausedRemainingMs", "done")) data.put(key, old.opt(key))
+      update(context, data, false)
+    } else {
+      update(context, data, true)
+    }
+  }
+
+  @Synchronized fun timer(context: Context, deadline: Long?, paused: Long?): Boolean {
+    val data = read(context) ?: return false
+    if (prefs(context).contains("actions")) return true
+    if (data.optBoolean("done") && deadline == null && paused == null) return true
+    data.put("endsAtMs", deadline).put("pausedRemainingMs", paused).remove("done")
+    update(context, data, true)
+    return true
+  }
+
+  @Synchronized fun takeActions(context: Context): String {
+    val store = prefs(context)
+    val actions = store.getString("actions", null) ?: return "[]"
+    store.edit().remove("actions").apply()
+    return actions
+  }
+
+  @Synchronized fun press(context: Context, intent: Intent) {
+    val data = read(context) ?: return
+    if (intent.getStringExtra("session") != data.getString("sessionId")) return
+    val kind = intent.action ?: return
+    val now = System.currentTimeMillis()
+    val deadline = data.optLong("endsAtMs")
+    val paused = data.optLong("pausedRemainingMs")
+    val action = JSONObject().put("kind", kind).put("at", now).put("sessionId", data.getString("sessionId"))
+    data.remove("pausedRemainingMs")
+    data.remove("endsAtMs")
+    data.remove("done")
+    when (kind) {
+      "start" -> {
+        if (deadline > now || paused > 0) return
+        val duration = data.getLong("restSeconds") * 1000
+        data.put("endsAtMs", now + duration).put("targetMs", duration)
+        action.put("durationMs", duration)
+      }
+      "pause" -> if (deadline > now) data.put("pausedRemainingMs", deadline - now) else return
+      "resume" -> if (paused > 0) data.put("endsAtMs", now + paused) else return
+      "stop" -> if (deadline <= now && paused <= 0) return
+      else -> return
+    }
+    val actions = JSONArray(prefs(context).getString("actions", "[]"))
+    prefs(context).edit().putString("actions", actions.put(action).toString()).apply()
+    update(context, data, true)
+    observer?.get()?.changed()
+  }
+
+  @Synchronized fun expire(context: Context, deadline: Long) {
+    val data = read(context) ?: return
+    if (deadline <= 0 || data.optLong("endsAtMs") != deadline) return
+    data.remove("endsAtMs")
+    data.put("done", true)
+    update(context, data, true)
+  }
+
+  private fun update(context: Context, data: JSONObject, resetAlarm: Boolean) {
+    prefs(context).edit().putString("card", data.toString()).apply()
+    refresh.removeCallbacksAndMessages(null)
+    val deadline = data.optLong("endsAtMs")
+    if (resetAlarm) {
+      if (deadline > 0) RestNotificationExpiry.schedule(context, deadline)
+      else RestNotificationExpiry.cancel(context)
+    }
+    RestViews.show(context, data)
+    // SystemUI ticks the clock. Only refresh the bar in coarse steps with the screen on.
+    if (deadline > 0) {
+      val interval = maxOf(5000L, data.optLong("targetMs") / 24)
+      fun tick() {
+        if (deadline - System.currentTimeMillis() <= interval) return
+        refresh.postDelayed({
+          synchronized(this) {
+            if (read(context)?.optLong("endsAtMs") != deadline) return@synchronized
+            if (context.getSystemService(PowerManager::class.java)?.isInteractive == true) {
+              RestViews.show(context, data)
+            }
+            tick()
+          }
+        }, interval)
+      }
+      tick()
+    }
+  }
+
+  @Synchronized fun end(context: Context) {
+    refresh.removeCallbacksAndMessages(null)
+    prefs(context).edit().remove("card").apply()
+    RestNotificationExpiry.cancel(context)
+    RestViews.clear(context)
   }
 }
 
 class RestNotificationExpiry : BroadcastReceiver() {
-  @SuppressLint("MissingPermission")
-  @Suppress("DEPRECATION")
   override fun onReceive(context: Context, intent: Intent) {
-    val manager = context.getSystemService(NotificationManager::class.java) ?: return
-    val deadline = intent.getLongExtra("deadline", 0)
-    if (deadline <= 0 || !manager.areNotificationsEnabled()) return
-    // A previous broadcast may already be queued when the user starts another rest.
-    if (manager.activeNotifications.any { it.id == NOTIFICATION_ID && it.notification.`when` != deadline }) return
-    manager.cancel(NOTIFICATION_ID)
-    val alert = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      // The app creates this channel before requesting notification permission.
-      Notification.Builder(context, "rest-timers")
-    } else {
-      Notification.Builder(context).setDefaults(Notification.DEFAULT_ALL)
-    }
-    try {
-      manager.notify(COMPLETE_ID, alert.openLixo(context)
-        .setSmallIcon(R.drawable.lixo_rest_timer)
-        .setContentTitle("Rest complete")
-        .setContentText("Time for your next set.")
-        .setAutoCancel(true)
-        .build())
-    } catch (_: SecurityException) {
-      // Notifications were disabled during delivery.
-    }
+    if (intent.action == null) RestCard.expire(context.applicationContext, intent.getLongExtra("deadline", 0))
+    else RestCard.press(context.applicationContext, intent)
   }
 
   companion object {

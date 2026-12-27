@@ -1,0 +1,39 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:paddingTop="4dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/phase" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:textSize="11sp" android:textStyle="bold"
+                android:letterSpacing="0.08" android:textColor="@color/lixo_accent_text" android:maxLines="1" />
+            <Chronometer android:id="@+id/clock" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:textSize="36sp"
+                android:textAppearance="@android:style/TextAppearance.Material.Notification.Title"
+                android:maxLines="1" android:fontFeatureSettings="tnum" android:fontFamily="sans-serif-medium" />
+            <TextView android:id="@+id/frozen" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:textSize="36sp"
+                android:textAppearance="@android:style/TextAppearance.Material.Notification.Title"
+                android:maxLines="1" android:fontFamily="sans-serif-medium" android:visibility="gone" />
+        </LinearLayout>
+        <ImageButton android:id="@+id/toggle" android:layout_width="46dp" android:layout_height="46dp"
+            android:scaleType="center" android:background="@drawable/lixo_secondary" />
+        <ImageButton android:id="@+id/finish_rest" android:layout_width="46dp" android:layout_height="46dp"
+            android:layout_marginStart="10dp" android:scaleType="center" android:src="@drawable/lixo_check"
+            android:background="@drawable/lixo_action" android:contentDescription="Finish rest" />
+    </LinearLayout>
+    <ProgressBar android:id="@+id/progress" style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent" android:layout_height="5dp" android:layout_marginTop="8dp"
+        android:progressTint="#ff7648" android:progressBackgroundTint="@color/lixo_track" />
+    <TextView android:id="@+id/exercise" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp" android:maxLines="1" android:ellipsize="end"
+        android:textAppearance="@android:style/TextAppearance.Material.Notification.Title"
+        android:textSize="16sp" android:textStyle="bold" />
+    <TextView android:id="@+id/summary" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="2dp" android:maxLines="1" android:ellipsize="end"
+        android:textAppearance="@android:style/TextAppearance.Material.Notification" android:textSize="13sp" />
+    <TextView android:id="@+id/next_exercise" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="3dp" android:maxLines="1" android:ellipsize="end"
+        android:textColor="@color/lixo_accent_text" android:textSize="13sp" android:fontFamily="sans-serif-medium" />
+</LinearLayout>

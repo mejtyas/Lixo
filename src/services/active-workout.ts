@@ -402,7 +402,7 @@ export type RestTimerOperation =
 let lockScreenQueue: Promise<void> = Promise.resolve();
 
 /**
- * Stores the buttons pressed on the iOS lock screen, each at the time it was pressed. Call it before
+ * Stores iOS Live Activity and Android notification actions at their original times. Call it before
  * anything that reads or changes the rest timer or decides whether a workout is idle.
  */
 export function applyLockScreenRestActions(): Promise<void> {

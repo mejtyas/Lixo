@@ -1,0 +1,6 @@
+<resources>
+    <color name="lixo_accent_text">#FF895E</color>
+    <color name="lixo_track">#28FFFFFF</color>
+    <color name="lixo_secondary_button">#28FFFFFF</color>
+    <color name="lixo_secondary_icon">#FBFAF8</color>
+</resources>

@@ -46,6 +46,23 @@ test('stores lock screen presses at the time they happened', async () => {
   expect(session!.last_logged_at).toBe(new Date(pressedAt).toISOString());
 });
 
+test('replays a pause, resume and finish from the notification without restarting a rest', async () => {
+  const { sessionId } = await start();
+  const now = Date.now();
+  jest.mocked(takeRestActions).mockReturnValueOnce([
+    { sessionId, kind: 'start', durationMs: 90_000, at: now - 60_000 },
+    { sessionId, kind: 'pause', at: now - 40_000 },
+    { sessionId, kind: 'resume', at: now - 10_000 },
+  ]);
+  expect((await fetchActiveWorkout())!.rest).toMatchObject({
+    endsAt: new Date(now + 60_000).toISOString(),
+    paused: false,
+    targetMs: 90_000,
+  });
+  jest.mocked(takeRestActions).mockReturnValueOnce([{ sessionId, kind: 'stop', at: now }]);
+  expect((await fetchActiveWorkout())!.rest.targetMs).toBeNull();
+});
+
 test('shows the next open set and the exercise after it', async () => {
   const { sessionId, data } = await start();
   const [first, second] = data.exercises;
@@ -68,6 +85,17 @@ test('shows the next open set and the exercise after it', async () => {
     targetMs: null,
   });
 
+  const inProgress = {
+    ...first!,
+    sets: first!.sets.map((set, index) => ({ ...set, completed: index === 0 })),
+    pastSessions: [{
+      sessionId: 'previous', startedAt: data.startedAt, endedAt: data.startedAt, workoutName: 'Legs',
+      sets: [{ kg: 70, reps: 8 }, { kg: 70, reps: 6 }],
+    }],
+  };
+  expect(build([inProgress, second!])).toMatchObject({
+    exerciseName: first!.name, setLabel: 'Set 2 of 2', detail: 'Last 70 kg × 6', nextExercise: second!.name,
+  });
   const firstDone = [{ ...first!, sets: first!.sets.map((set) => ({ ...set, completed: true })) }, second!];
   expect(build(firstDone)).toMatchObject({ exerciseName: second!.name, nextExercise: null });
 });

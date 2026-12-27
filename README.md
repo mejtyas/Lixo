@@ -92,9 +92,9 @@ The first build of a new iOS extension target needs `eas build` without `--non-i
 
 ## Android rest notifications
 
-In a native Android build, allow notifications when you start your first rest. Android updates the countdown in the notification shade while Lixo is in the background. Pausing shows the time left. Tap the notification to return to Lixo. The countdown disappears when the rest expires, you stop it or you finish the workout.
+In a native Android build, allow notifications when you start your first rest. The workout card shows the exercise and a live timer. Expand it for the next set, previous performance when available, the next exercise and rest controls. Start, pause, resume or finish a rest directly from the card. Tap the card itself to return to Lixo. Finishing the workout removes it.
 
-The native module uses a single-use Android broadcast for the completion alert. If the system batches alarms, Lixo can deliver the same broadcast while its process is running. Android may delay the alert if it suspends the app.
+Android draws the clock. The app updates the progress bar in coarse steps while the screen is on. The native module stores button presses with their timestamps so Lixo can replay them when it resumes. A single-use Android broadcast delivers the completion alert. If the system batches alarms, Lixo can deliver the same broadcast while its process is running. Android may delay the alert if it suspends the app.
 
 Expo Go lacks the native module in `modules/rest-activity`. The in-app timer works in Expo Go and with notifications disabled.
 
