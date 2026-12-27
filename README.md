@@ -86,9 +86,17 @@ The iOS bundle identifier is `com.fitflow.lixo` (App Store Connect app "Lixo Fit
 
 During a workout, iOS 17+ shows a Live Activity with the rest countdown, the next set and exercise, and start, pause, resume and finish buttons. The widget and the button intents live in `targets/rest-activity` (added to the Xcode project by `@bacons/apple-targets`), and `modules/rest-activity` is the bridge to JavaScript. The buttons run natively, so they work while the app is suspended; the app stores each press with its original time the next time it runs (`applyLockScreenRestActions`).
 
-It needs a signed iOS build. Expo Go and Android do not include it and run without it.
+The Live Activity needs a signed iOS build.
 
 The first build of a new iOS extension target needs `eas build` without `--non-interactive`, so EAS can assign the existing distribution certificate to it.
+
+## Android rest notifications
+
+In a native Android build, allow notifications when you start your first rest. Android updates the countdown in the notification shade while Lixo is in the background. Pausing shows the time left. Tap the notification to return to Lixo. The countdown disappears when the rest expires, you stop it or you finish the workout.
+
+The native module uses a single-use Android broadcast for the completion alert. If the system batches alarms, Lixo can deliver the same broadcast while its process is running. Android may delay the alert if it suspends the app.
+
+Expo Go lacks the native module in `modules/rest-activity`. The in-app timer works in Expo Go and with notifications disabled.
 
 ## Data and failure safety
 

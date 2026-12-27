@@ -9,7 +9,7 @@ import {
 } from '@/lib/active-mirror';
 import { cancelRestNotification, scheduleRestCompleteNotification, signalRestComplete } from '@/lib/notifications';
 import { getDefaultRestSeconds } from '@/lib/preferences';
-import { endRestActivity, onRestAction } from '@/lib/rest-activity';
+import { endRestActivity, onRestAction, syncAndroidRestNotification } from '@/lib/rest-activity';
 import { isLoggedSetReps } from '@/lib/validation';
 import {
   addSet,
@@ -157,18 +157,21 @@ export function useActiveWorkout(data: ActiveWorkoutData) {
         setRest(next);
         restRef.current = next;
         setRestSynced(true);
+        const expired = previous.targetMs !== null && next.targetMs === null && operation.kind === 'pull';
         try {
           await cancelRestNotification();
+          if (finishedRef.current) return next;
           if (next.endsAt && !next.paused && next.remainingMs > 0) {
             // Waiting for notification permission must not block timer controls.
             void scheduleRestCompleteNotification(Date.parse(next.endsAt)).catch(() => undefined);
+          } else if (!expired) {
+            // The native receiver owns expiry. Cancelling here can suppress its alert.
+            syncAndroidRestNotification(null, next.paused ? next.remainingMs : null);
           }
         } catch {
           // The timer still works without the alert.
         }
-        if (previous.targetMs !== null && next.targetMs === null && operation.kind === 'pull') {
-          await signalRestComplete();
-        }
+        if (expired) await signalRestComplete();
         if (operation.kind !== 'pull') persistMirror();
         return next;
       } catch (cause) {

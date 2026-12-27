@@ -50,3 +50,4 @@ credentials.json
 # generated native folders
 /ios
 /android
+/modules/*/android/build/

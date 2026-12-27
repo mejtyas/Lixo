@@ -1,6 +1,7 @@
 import * as Haptics from 'expo-haptics';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
+import { syncAndroidRestNotification } from '@/lib/rest-activity';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -13,6 +14,7 @@ Notifications.setNotificationHandler({
 
 let channelReady = false;
 let permissionRequested = false;
+let permissionPending: Promise<boolean> | null = null;
 let notificationVersion = 0;
 
 /** Fixed, so a reschedule replaces the pending alert, including one made from the iOS lock screen. */
@@ -31,10 +33,14 @@ export async function prepareRestNotifications() {
   }
   const current = await Notifications.getPermissionsAsync();
   if (current.granted) return true;
+  // Returning from the system dialog can trigger a foreground sync before it resolves.
+  if (permissionPending) return permissionPending;
   if (!current.canAskAgain || permissionRequested) return false;
   permissionRequested = true;
-  const requested = await Notifications.requestPermissionsAsync();
-  return requested.granted;
+  permissionPending = Notifications.requestPermissionsAsync()
+    .then((requested) => requested.granted)
+    .finally(() => { permissionPending = null; });
+  return permissionPending;
 }
 
 export async function scheduleRestCompleteNotification(deadlineMs: number) {
@@ -43,6 +49,8 @@ export async function scheduleRestCompleteNotification(deadlineMs: number) {
   // The user can pause, finish or restart while the permission prompt is open.
   const seconds = (deadlineMs - Date.now()) / 1000;
   if (!granted || version !== notificationVersion || !(seconds > 0)) return;
+  // The Android module delivers its own alert. Expo handles iOS and Expo Go.
+  if (syncAndroidRestNotification(deadlineMs, null)) return;
   await Notifications.scheduleNotificationAsync({
     identifier: REST_NOTIFICATION_ID,
     content: {

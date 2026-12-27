@@ -1,8 +1,8 @@
 import { requireOptionalNativeModule } from 'expo';
 
 /**
- * Rest timer on the iOS lock screen and Dynamic Island. Everything here does nothing on Android, web
- * and in Expo Go, which do not contain the native module.
+ * Rest timer on the iOS lock screen and in the Android notification shade.
+ * The native module is unavailable on web and in Expo Go.
  */
 
 export type RestActivityState = {
@@ -27,16 +27,21 @@ export type LockScreenRestAction = {
 };
 
 type NativeRestActivity = {
-  sync(json: string): void;
+  sync?(json: string): void;
+  syncAndroid?(endsAtMs: number | null, pausedRemainingMs: number | null): boolean;
   end(): void;
-  takeActions(): string;
+  takeActions?(): string;
   addListener(event: 'onRestAction', listener: () => void): { remove(): void };
 };
 
 const native = requireOptionalNativeModule<NativeRestActivity>('LixoRestActivity');
 
 export function syncRestActivity(state: RestActivityState) {
-  native?.sync(JSON.stringify(state));
+  native?.sync?.(JSON.stringify(state));
+}
+
+export function syncAndroidRestNotification(endsAtMs: number | null, pausedRemainingMs: number | null) {
+  return native?.syncAndroid?.(endsAtMs, pausedRemainingMs) ?? false;
 }
 
 export function endRestActivity() {
@@ -44,11 +49,10 @@ export function endRestActivity() {
 }
 
 export function takeRestActions(): LockScreenRestAction[] {
-  if (!native) return [];
-  return JSON.parse(native.takeActions()) as LockScreenRestAction[];
+  return JSON.parse(native?.takeActions?.() ?? '[]') as LockScreenRestAction[];
 }
 
 export function onRestAction(listener: () => void) {
-  const subscription = native?.addListener('onRestAction', listener);
+  const subscription = native?.takeActions ? native.addListener('onRestAction', listener) : undefined;
   return () => subscription?.remove();
 }

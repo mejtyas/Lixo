@@ -4,6 +4,7 @@ import { useActiveWorkout } from '@/hooks/use-active-workout';
 import { useWorkoutClock } from '@/hooks/use-workout-clock';
 import { clearActiveMirror, writeActiveMirror } from '@/lib/active-mirror';
 import { scheduleRestCompleteNotification, signalRestComplete } from '@/lib/notifications';
+import { syncAndroidRestNotification } from '@/lib/rest-activity';
 import { DEFAULT_WARMUP_SETTINGS } from '@/lib/warmup';
 import {
   applyRestTimerOperation,
@@ -20,6 +21,11 @@ jest.mock('@/lib/active-mirror', () => ({
 
 jest.mock('@/lib/preferences', () => ({
   getDefaultRestSeconds: jest.fn(async () => 150),
+}));
+
+jest.mock('@/lib/rest-activity', () => ({
+  ...jest.requireActual('@/lib/rest-activity'),
+  syncAndroidRestNotification: jest.fn(),
 }));
 
 jest.mock('@/lib/notifications', () => ({
@@ -140,6 +146,7 @@ describe('active workout persistence', () => {
     });
     await act(() => result.current.startRestForExercise('exercise-1'));
     const running = result.current;
+    jest.mocked(syncAndroidRestNotification).mockClear();
     await act(() => { jest.advanceTimersByTime(29_999); });
     expect(result.current).toBe(running);
     expect(signalRestComplete).not.toHaveBeenCalled();
@@ -148,6 +155,7 @@ describe('active workout persistence', () => {
     expect(result.current.rest.targetMs).toBeNull();
     await act(() => { jest.advanceTimersByTime(5000); });
     expect(signalRestComplete).toHaveBeenCalledTimes(1);
+    expect(syncAndroidRestNotification).not.toHaveBeenCalled();
     expect(applyRestTimerOperation).toHaveBeenCalledTimes(3);
   });
 
@@ -168,6 +176,30 @@ describe('active workout persistence', () => {
     await act(() => { jest.advanceTimersByTime(31_000); });
     expect(result.current.rest.remainingMs).toBe(24_000);
     expect(signalRestComplete).not.toHaveBeenCalled();
+  });
+
+  test('syncs the Android notification with the persisted rest timer', async () => {
+    const { result } = await renderHook(() => useActiveWorkout(data));
+    await waitFor(() => expect(syncAndroidRestNotification).toHaveBeenCalledWith(null, null));
+
+    const endsAt = new Date(Date.now() + 30_000).toISOString();
+    const running = { targetMs: 30_000, remainingMs: 30_000, paused: false, endsAt };
+
+    jest.mocked(applyRestTimerOperation).mockResolvedValueOnce(running);
+    await act(() => result.current.startRestForExercise('exercise-1'));
+    expect(scheduleRestCompleteNotification).toHaveBeenLastCalledWith(Date.parse(endsAt));
+
+    jest.mocked(applyRestTimerOperation).mockResolvedValueOnce({
+      ...running,
+      remainingMs: 24_000,
+      paused: true,
+      endsAt: null,
+    });
+    await act(() => result.current.applyRest({ kind: 'pause' }));
+    expect(syncAndroidRestNotification).toHaveBeenLastCalledWith(null, 24_000);
+
+    await act(() => result.current.applyRest({ kind: 'stop' }));
+    expect(syncAndroidRestNotification).toHaveBeenLastCalledWith(null, null);
   });
 
   test('does not finish or purge a workout when set sync fails', async () => {
