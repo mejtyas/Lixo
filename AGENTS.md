@@ -1,7 +1,9 @@
 # Testing on a device
 
-- Verify UI changes on the Android emulator (AVD `Pixel_API_36`) through the T3
-  device tools (`device_list`, `device_open`, then `agent-device`).
+- Verify UI changes through the T3 device tools (`device_list`, `device_open`,
+  then `agent-device`). Prefer `Lixo_AOSP_36` when available. It has no Google
+  Play services and shuts down after 20 minutes without Android input on this PC.
+  Use `Pixel_API_36` as a fallback or for Google services. Run one AVD at a time.
 - Start the app with `npx expo start --go --android`. Without `--go`, Expo looks
   for a development build because `expo-dev-client` is installed.
 - In Expo Go, the `expo-notifications` "removed from Expo Go" error is expected.

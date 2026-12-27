@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowDown, ArrowUp, Minus, Plus, Save, Trash2, X } from 'lucide-react-native';
+import { ArrowDown, ArrowUp, Minus, Plus, Save, Trash2, X } from '@/components/icons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, ErrorBanner, Field, LoadingScreen, PageHeader, Screen } from '@/components/ui';

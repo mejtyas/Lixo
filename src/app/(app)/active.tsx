@@ -12,7 +12,7 @@ import {
   RotateCcw,
   StopCircle,
   Trash2,
-} from 'lucide-react-native';
+} from '@/components/icons';
 import { useEffect, useState } from 'react';
 import {
   Alert,
@@ -23,6 +23,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ActiveSetInput } from '@/components/active-set-input';
 import { Button, Card, ErrorBanner, Field, LoadingScreen, PickerModal, Screen } from '@/components/ui';
 import { colors, fonts, radius, shadow } from '@/constants/theme';
@@ -33,6 +34,7 @@ import { syncRestActivity, type RestActivityState } from '@/lib/rest-activity';
 import { buildRestActivityState } from '@/lib/rest-activity-state';
 import { computeWarmupPair, topSetKgFromPastSessions } from '@/lib/warmup';
 import { useActiveWorkout } from '@/hooks/use-active-workout';
+import { useWorkoutClock } from '@/hooks/use-workout-clock';
 import {
   addExerciseToActiveSession,
   fetchActiveWorkout,
@@ -85,6 +87,10 @@ function ActiveWorkoutContent({
   const current =
     workout.exercises.find((exercise) => exercise.id === selectedId) ?? workout.exercises[0] ?? null;
   const currentIndex = current ? workout.exercises.findIndex((exercise) => exercise.id === current.id) : -1;
+  const lastPerformance = current?.pastSessions[0];
+  const topPreviousSets = lastPerformance?.sets.slice()
+    .sort((a, b) => (b.kg ?? 0) - (a.kg ?? 0) || b.reps - a.reps)
+    .slice(0, 2);
   const remainingExercises = data.availableExercises.filter(
     (option) => !workout.exercises.some((exercise) => exercise.exerciseId === option.id),
   );
@@ -190,7 +196,7 @@ function ActiveWorkoutContent({
             <Button title="Finish" compact loading={workout.ending} onPress={finish} left={<Check color={colors.primaryText} size={15} />} />
           </View>
           <View style={styles.sessionStats}>
-            <SessionStat label="Elapsed" value={formatDurationMs(workout.elapsedMs, true)} />
+            <ElapsedStat startedAt={data.startedAt} />
             <SessionStat label="Sets done" value={`${workout.summary.setsDone} / ${workout.summary.totalSets}`} />
             <SessionStat label="Volume" value={`${formatNumber(workout.summary.volume)} kg`} />
           </View>
@@ -231,12 +237,12 @@ function ActiveWorkoutContent({
             </View>
             <View style={styles.contextChips}>
               <WarmupChip exercise={current} />
-              {current.pastSessions[0] ? (
+              {lastPerformance ? (
                 <View style={styles.contextChip}>
                   <RotateCcw color={colors.textMuted} size={14} />
                   <View style={styles.flex}>
-                    <Text style={styles.contextLabel}>{formatDaysSince(current.pastSessions[0].endedAt)}</Text>
-                    <Text style={styles.contextValue} numberOfLines={1}>{current.pastSessions[0].sets.map((set) => `${set.kg ?? 0}×${set.reps}`).join(' · ') || '—'}</Text>
+                    <Text style={styles.contextLabel}>{formatDaysSince(lastPerformance.endedAt)}</Text>
+                    <Text style={styles.contextValue}>{topPreviousSets?.map((set) => `${set.kg ?? 0}×${set.reps}`).join(' · ')}</Text>
                   </View>
                 </View>
               ) : null}
@@ -247,7 +253,7 @@ function ActiveWorkoutContent({
             </View>
             <View style={styles.sets}>
               {[...current.sets].sort((a, b) => a.setIndex - b.setIndex).map((set) => {
-                const previous = current.pastSessions[0]?.sets[set.setIndex];
+                const previous = lastPerformance?.sets[set.setIndex];
                 return (
                   <View key={set.id} style={[styles.setCard, set.completed && styles.setCardDone]}>
                     <View style={styles.setTop}>
@@ -307,6 +313,12 @@ function ActiveWorkoutContent({
   );
 }
 
+function ElapsedStat({ startedAt }: { startedAt: string }) {
+  const started = Date.parse(startedAt);
+  const now = useWorkoutClock(started);
+  return <SessionStat label="Elapsed" value={formatDurationMs(now - started, true)} />;
+}
+
 function SessionStat({ label, value }: { label: string; value: string }) {
   return <View style={styles.sessionStat}><Text style={styles.sessionStatLabel}>{label}</Text><Text style={styles.sessionStatValue}>{value}</Text></View>;
 }
@@ -323,13 +335,25 @@ function WarmupChip({ exercise }: { exercise: ActiveExercise }) {
   );
 }
 
-function RestDock({ rest, onStart, onPauseResume, onStop }: { rest: ActiveWorkoutData['rest']; onStart: () => void; onPauseResume: () => void; onStop: () => void }) {
-  const progress = rest.targetMs ? Math.min(1, rest.remainingMs / rest.targetMs) : 0;
+function RestCountdown({ rest }: { rest: ActiveWorkoutData['rest'] }) {
+  const deadline = rest.endsAt && !rest.paused ? Date.parse(rest.endsAt) : null;
+  const now = useWorkoutClock(deadline);
+  const remainingMs = deadline === null ? rest.remainingMs : Math.max(0, Math.min(rest.remainingMs, deadline - now));
+  const progress = rest.targetMs ? Math.min(1, remainingMs / rest.targetMs) : 0;
   return (
-    <View style={styles.restDock}>
-      <View style={styles.restCircle}><StopCircle color={colors.primary} size={17} /></View>
-      <View style={styles.flex}><Text style={styles.restLabel}>{rest.targetMs ? (rest.paused ? 'REST PAUSED' : 'RESTING') : 'REST TIMER'}</Text><Text style={styles.restValue}>{rest.targetMs ? formatRestMs(rest.remainingMs) : '0:00'}</Text></View>
+    <>
+      <View style={styles.flex}><Text style={styles.restLabel}>{rest.targetMs ? (rest.paused ? 'REST PAUSED' : 'RESTING') : 'REST TIMER'}</Text><Text style={styles.restValue}>{rest.targetMs ? formatRestMs(remainingMs) : '0:00'}</Text></View>
       <View style={styles.restProgress}><View style={[styles.restProgressFill, { width: `${progress * 100}%` }]} /></View>
+    </>
+  );
+}
+
+function RestDock({ rest, onStart, onPauseResume, onStop }: { rest: ActiveWorkoutData['rest']; onStart: () => void; onPauseResume: () => void; onStop: () => void }) {
+  const { bottom } = useSafeAreaInsets();
+  return (
+    <View style={[styles.restDock, { bottom: Math.max(12, bottom + 4) }]}>
+      <View style={styles.restCircle}><StopCircle color={colors.primary} size={17} /></View>
+      <RestCountdown rest={rest} />
       <Pressable accessibilityRole="button" accessibilityLabel={!rest.targetMs ? 'Start rest timer' : rest.paused ? 'Resume rest timer' : 'Pause rest timer'} onPress={rest.targetMs ? onPauseResume : onStart} style={styles.dockButton}>{!rest.targetMs || rest.paused ? <Play color={colors.text} size={19} /> : <Pause color={colors.text} size={19} />}</Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Finish rest" accessibilityState={{ disabled: !rest.targetMs }} onPress={onStop} disabled={!rest.targetMs} style={[styles.dockButton, styles.dockStop, !rest.targetMs && { opacity: 0.4 }]}><Check color={colors.primaryText} size={19} /></Pressable>
     </View>
@@ -390,7 +414,7 @@ const styles = StyleSheet.create({
   completeButton: { width: 45, height: 45, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.input, alignItems: 'center', justifyContent: 'center' },
   completeButtonDone: { backgroundColor: colors.primary, borderColor: colors.primary },
   deleteSetButton: { width: 38, height: 45, alignItems: 'center', justifyContent: 'center' },
-  restDock: { position: 'absolute', left: 14, right: 14, bottom: 12, minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, ...shadow },
+  restDock: { position: 'absolute', left: 14, right: 14, minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, ...shadow },
   restCircle: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.primaryMuted, alignItems: 'center', justifyContent: 'center' },
   restLabel: { color: colors.primary, fontFamily: fonts.monoSemibold, fontSize: 7, letterSpacing: 1 },
   restValue: { color: colors.text, fontFamily: fonts.monoSemibold, fontSize: 20, marginTop: 2 },

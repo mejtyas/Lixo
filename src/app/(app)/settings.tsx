@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { ArrowLeft, Database, Save, Settings, ShieldAlert, Smartphone, Timer, Trash2 } from 'lucide-react-native';
+import { ArrowLeft, Database, Save, Settings, ShieldAlert, Smartphone, Timer, Trash2 } from '@/components/icons';
 import { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, ErrorBanner, Field, PageHeader, Screen } from '@/components/ui';

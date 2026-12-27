@@ -42,7 +42,6 @@ export function useActiveWorkout(data: ActiveWorkoutData) {
   const [restSynced, setRestSynced] = useState(false);
   const [restDurations, setRestDurations] = useState<Record<string, number>>({});
   const [defaultRestSeconds, setDefaultRestSeconds] = useState(150);
-  const [elapsedMs, setElapsedMs] = useState(() => Date.now() - new Date(data.startedAt).getTime());
   const [error, setError] = useState<string | null>(null);
   const [ending, setEnding] = useState(false);
   const snapshotsRef = useRef(new Map<string, MirrorSet>());
@@ -72,12 +71,16 @@ export function useActiveWorkout(data: ActiveWorkoutData) {
     mirrorWriteRef.current = setTimeout(() => {
       mirrorWriteRef.current = null;
       const sets = Object.fromEntries(snapshotsRef.current.entries());
+      const currentRest = restRef.current;
+      const updatedAt = Date.now();
       const mirror: ActiveMirror = {
         version: 4,
         sessionId: data.sessionId,
-        updatedAt: Date.now(),
+        updatedAt,
         sets,
-        rest: restRef.current,
+        rest: currentRest.endsAt && !currentRest.paused
+          ? { ...currentRest, remainingMs: Math.max(0, Date.parse(currentRest.endsAt) - updatedAt) }
+          : currentRest,
         restDurations: restDurationsRef.current,
       };
       void writeActiveMirror(mirror).catch(() => undefined);
@@ -143,12 +146,6 @@ export function useActiveWorkout(data: ActiveWorkoutData) {
     };
   }, [data.sessionId, persistOne]);
 
-  useEffect(() => {
-    const started = new Date(data.startedAt).getTime();
-    const timer = setInterval(() => setElapsedMs(Date.now() - started), 1000);
-    return () => clearInterval(timer);
-  }, [data.startedAt]);
-
   const applyRest = useCallback(
     async (operation: RestTimerOperation) => {
       if (restBusyRef.current) return null;
@@ -162,8 +159,9 @@ export function useActiveWorkout(data: ActiveWorkoutData) {
         setRestSynced(true);
         try {
           await cancelRestNotification();
-          if (next.targetMs !== null && !next.paused && next.remainingMs > 0) {
-            await scheduleRestCompleteNotification(next.remainingMs / 1000);
+          if (next.endsAt && !next.paused && next.remainingMs > 0) {
+            // Waiting for notification permission must not block timer controls.
+            void scheduleRestCompleteNotification(Date.parse(next.endsAt)).catch(() => undefined);
           }
         } catch {
           // The timer still works without the alert.
@@ -184,16 +182,22 @@ export function useActiveWorkout(data: ActiveWorkoutData) {
   );
 
   useEffect(() => {
-    if (rest.targetMs === null || rest.paused || !rest.endsAt) return;
-    const timer = setInterval(() => {
-      const remainingMs = Math.max(0, new Date(rest.endsAt!).getTime() - Date.now());
-      setRest((current) => ({ ...current, remainingMs }));
-      restRef.current = { ...restRef.current, remainingMs };
-      // `pull` rather than `stop`: the lock screen may have changed the timer meanwhile.
-      if (remainingMs === 0) void applyRest({ kind: 'pull' });
-    }, 250);
-    return () => clearInterval(timer);
-  }, [applyRest, rest.endsAt, rest.paused, rest.targetMs]);
+    if (!restSynced || rest.targetMs === null || rest.paused || !rest.endsAt) return;
+    const deadline = Date.parse(rest.endsAt);
+    if (!Number.isFinite(deadline)) return;
+    let cancelled = false;
+    const reconcile = async () => {
+      if (finishedRef.current || restRef.current !== rest) return;
+      // Pull the persisted timer in case a lock screen control changed it.
+      const next = await applyRest({ kind: 'pull' });
+      if (!next && !cancelled) timer = setTimeout(reconcile, 1000);
+    };
+    let timer = setTimeout(reconcile, Math.max(0, deadline - Date.now()));
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [applyRest, rest, restSynced]);
 
   useEffect(() => {
     void applyRest({ kind: 'pull' });
@@ -406,7 +410,6 @@ export function useActiveWorkout(data: ActiveWorkoutData) {
     restSynced,
     restDurations,
     defaultRestSeconds,
-    elapsedMs,
     error,
     clearError: () => setError(null),
     ending,

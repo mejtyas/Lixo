@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { CalendarDays, ChevronLeft, ChevronRight, Clock, Download, Ellipsis, History, Trash2, Trophy } from 'lucide-react-native';
+import { CalendarDays, ChevronLeft, ChevronRight, Clock, Download, Ellipsis, History, Trash2, Trophy } from '@/components/icons';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

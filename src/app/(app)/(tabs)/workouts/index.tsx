@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { Dumbbell, Edit3, ListOrdered, Play, Plus, Trash2 } from 'lucide-react-native';
+import { Dumbbell, Edit3, ListOrdered, Play, Plus, Trash2 } from '@/components/icons';
 import { Alert, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, EmptyState, ErrorBanner, LoadingScreen, PageHeader, Screen } from '@/components/ui';
 import { colors, fonts, radius } from '@/constants/theme';

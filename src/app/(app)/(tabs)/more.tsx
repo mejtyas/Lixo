@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { BarChart3, Menu, MessageSquareText, Settings, Smartphone } from 'lucide-react-native';
+import { BarChart3, Menu, MessageSquareText, Settings, Smartphone } from '@/components/icons';
 import { StyleSheet, Text, View } from 'react-native';
 import { Brand, Card, PageHeader, RowLink, Screen } from '@/components/ui';
 import { colors, fonts } from '@/constants/theme';

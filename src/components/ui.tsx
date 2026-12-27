@@ -18,7 +18,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AlertCircle, ChevronRight, Inbox, X } from 'lucide-react-native';
+import { AlertCircle, ChevronRight, Inbox, X } from '@/components/icons';
 import { colors, fonts, radius, shadow } from '@/constants/theme';
 
 type ScreenProps = PropsWithChildren<{

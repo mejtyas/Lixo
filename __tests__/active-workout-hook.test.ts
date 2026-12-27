@@ -1,6 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
+import { AppState } from 'react-native';
 import { useActiveWorkout } from '@/hooks/use-active-workout';
+import { useWorkoutClock } from '@/hooks/use-workout-clock';
 import { clearActiveMirror, writeActiveMirror } from '@/lib/active-mirror';
+import { scheduleRestCompleteNotification, signalRestComplete } from '@/lib/notifications';
 import { DEFAULT_WARMUP_SETTINGS } from '@/lib/warmup';
 import {
   applyRestTimerOperation,
@@ -111,6 +114,60 @@ describe('active workout persistence', () => {
       'set-1',
       expect.objectContaining({ reps: 10 }),
     );
+  });
+
+  test('updates only at displayed second boundaries and catches up on foreground', async () => {
+    const start = Date.now();
+    const { result } = await renderHook(() => useWorkoutClock(start + 2500));
+    const [, onChange] = jest.mocked(AppState.addEventListener).mock.calls.find(([event]) => event === 'change')!;
+    await act(() => { onChange('active'); });
+    await act(() => { jest.advanceTimersByTime(499); });
+    expect(result.current).toBe(start);
+    await act(() => { jest.advanceTimersByTime(1); });
+    expect(result.current).toBe(start + 500);
+    await act(() => { onChange('background'); });
+    await act(() => { jest.advanceTimersByTime(7000); });
+    expect(result.current).toBe(start + 500);
+    await act(() => { onChange('active'); });
+    expect(result.current).toBe(start + 7500);
+  });
+
+  test('keeps the workout stable until rest expires and reconciles the deadline once', async () => {
+    const { result } = await renderHook(() => useActiveWorkout(data));
+    await waitFor(() => expect(result.current.restSynced).toBe(true));
+    jest.mocked(applyRestTimerOperation).mockResolvedValueOnce({
+      targetMs: 30_000, remainingMs: 30_000, paused: false, endsAt: new Date(Date.now() + 30_000).toISOString(),
+    });
+    await act(() => result.current.startRestForExercise('exercise-1'));
+    const running = result.current;
+    await act(() => { jest.advanceTimersByTime(29_999); });
+    expect(result.current).toBe(running);
+    expect(signalRestComplete).not.toHaveBeenCalled();
+    await act(() => { jest.advanceTimersByTime(1); });
+    expect(applyRestTimerOperation).toHaveBeenLastCalledWith('session-1', { kind: 'pull' });
+    expect(result.current.rest.targetMs).toBeNull();
+    await act(() => { jest.advanceTimersByTime(5000); });
+    expect(signalRestComplete).toHaveBeenCalledTimes(1);
+    expect(applyRestTimerOperation).toHaveBeenCalledTimes(3);
+  });
+
+  test('allows pausing while notification permission is pending', async () => {
+    const { result } = await renderHook(() => useActiveWorkout(data));
+    await waitFor(() => expect(result.current.restSynced).toBe(true));
+    const endsAt = new Date(Date.now() + 30_000).toISOString();
+    jest.mocked(scheduleRestCompleteNotification).mockReturnValueOnce(new Promise(() => {}));
+    jest.mocked(applyRestTimerOperation).mockResolvedValueOnce({
+      targetMs: 30_000, remainingMs: 30_000, paused: false, endsAt,
+    });
+    await act(() => result.current.startRestForExercise('exercise-1'));
+    expect(scheduleRestCompleteNotification).toHaveBeenCalledWith(Date.parse(endsAt));
+    jest.mocked(applyRestTimerOperation).mockResolvedValueOnce({
+      targetMs: 30_000, remainingMs: 24_000, paused: true, endsAt: null,
+    });
+    await act(() => result.current.applyRest({ kind: 'pause' }));
+    await act(() => { jest.advanceTimersByTime(31_000); });
+    expect(result.current.rest.remainingMs).toBe(24_000);
+    expect(signalRestComplete).not.toHaveBeenCalled();
   });
 
   test('does not finish or purge a workout when set sync fails', async () => {

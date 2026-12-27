@@ -20,7 +20,7 @@ export type PastSessionPerformance = {
   startedAt: string;
   endedAt: string;
   workoutName: string;
-  sets: { kg: number | null; reps: number | null }[];
+  sets: { kg: number | null; reps: number }[];
 };
 
 export type ActiveExercise = {
@@ -175,16 +175,15 @@ export async function fetchActiveWorkout(selectedSessionId?: string | null): Pro
         started_at: string;
         ended_at: string;
         workout_name: string | null;
-        set_index: number | null;
         kg: number | null;
         reps: number | null;
       }>(
         `SELECT se.exercise_id, se.id AS session_exercise_id, ws.id AS session_id, ws.started_at, ws.ended_at,
-                w.name AS workout_name, ss.set_index, ss.kg, ss.reps
+                w.name AS workout_name, ss.kg, ss.reps
            FROM session_exercises se
            JOIN workout_sessions ws ON ws.id = se.workout_session_id
            LEFT JOIN workouts w ON w.id = ws.workout_id
-           LEFT JOIN session_sets ss ON ss.session_exercise_id = se.id
+           JOIN session_sets ss ON ss.session_exercise_id = se.id
           WHERE se.exercise_id IN (${exerciseIds.map(() => '?').join(', ')})
             AND ws.id <> ? AND ws.ended_at IS NOT NULL
           ORDER BY ws.ended_at DESC, se.id, ss.set_index`,
@@ -195,6 +194,7 @@ export async function fetchActiveWorkout(selectedSessionId?: string | null): Pro
   const pastByExercise = new Map<string, PastSessionPerformance[]>();
   const pastBySessionExercise = new Map<string, PastSessionPerformance>();
   for (const row of pastRows) {
+    if (!isLoggedSetReps(row.reps)) continue;
     let past = pastBySessionExercise.get(row.session_exercise_id);
     if (!past) {
       const existing = pastByExercise.get(row.exercise_id) ?? [];
@@ -210,7 +210,7 @@ export async function fetchActiveWorkout(selectedSessionId?: string | null): Pro
       pastByExercise.set(row.exercise_id, existing);
       pastBySessionExercise.set(row.session_exercise_id, past);
     }
-    if (isLoggedSetReps(row.reps)) past.sets.push({ kg: row.kg, reps: row.reps });
+    past.sets.push({ kg: row.kg, reps: row.reps });
   }
 
   const restExpired = session.rest_ends_at !== null && new Date(session.rest_ends_at).getTime() <= Date.now();

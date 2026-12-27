@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, CalendarDays, Dumbbell, Flame, Save, TrendingUp, Trophy } from 'lucide-react-native';
+import { ArrowLeft, CalendarDays, Dumbbell, Flame, Save, TrendingUp, Trophy } from '@/components/icons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ProgressChart, type ProgressMetric } from '@/components/progress-chart';

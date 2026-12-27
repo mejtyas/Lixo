@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { ArrowLeft, BarChart3, Clock, Dumbbell, Trophy } from 'lucide-react-native';
+import { ArrowLeft, BarChart3, Clock, Dumbbell, Trophy } from '@/components/icons';
 import { StyleSheet, Text, View } from 'react-native';
 import { Button, Card, EmptyState, ErrorBanner, LoadingScreen, PageHeader, Screen, StatTile } from '@/components/ui';
 import { colors, fonts, radius } from '@/constants/theme';

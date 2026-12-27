@@ -12,6 +12,8 @@ Notifications.setNotificationHandler({
 });
 
 let channelReady = false;
+let permissionRequested = false;
+let notificationVersion = 0;
 
 /** Fixed, so a reschedule replaces the pending alert, including one made from the iOS lock screen. */
 const REST_NOTIFICATION_ID = 'lixo-rest-complete';
@@ -29,13 +31,18 @@ export async function prepareRestNotifications() {
   }
   const current = await Notifications.getPermissionsAsync();
   if (current.granted) return true;
+  if (!current.canAskAgain || permissionRequested) return false;
+  permissionRequested = true;
   const requested = await Notifications.requestPermissionsAsync();
   return requested.granted;
 }
 
-export async function scheduleRestCompleteNotification(seconds: number) {
+export async function scheduleRestCompleteNotification(deadlineMs: number) {
+  const version = ++notificationVersion;
   const granted = await prepareRestNotifications();
-  if (!granted || seconds <= 0) return;
+  // The user can pause, finish or restart while the permission prompt is open.
+  const seconds = (deadlineMs - Date.now()) / 1000;
+  if (!granted || version !== notificationVersion || !(seconds > 0)) return;
   await Notifications.scheduleNotificationAsync({
     identifier: REST_NOTIFICATION_ID,
     content: {
@@ -54,6 +61,7 @@ export async function scheduleRestCompleteNotification(seconds: number) {
 }
 
 export async function cancelRestNotification() {
+  notificationVersion++;
   if (Platform.OS === 'web') return;
   await Notifications.cancelScheduledNotificationAsync(REST_NOTIFICATION_ID).catch(() => undefined);
 }

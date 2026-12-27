@@ -230,6 +230,28 @@ describe('local SQLite database', () => {
     expect(csv).toHaveLength(1 + 5 + 2);
   });
 
+  test('finds the last logged sets for an exercise after several skipped workouts', async () => {
+    const { workoutId } = await seedPushWorkout();
+    const { sessionId } = await startWorkout(workoutId);
+    const [bench] = (await activeWorkout()).exercises;
+    await persistActiveSet(bench!.sets[0]!.id, { kg: 70, reps: 8 });
+    await persistActiveSet(bench!.sets[1]!.id, { kg: 70, reps: 6 });
+    await endActiveWorkout(sessionId);
+    await updateCompletedSessionTimes(sessionId, new Date('2025-01-01T10:00:00Z'), new Date('2025-01-01T11:00:00Z'));
+
+    for (let index = 0; index < 6; index += 1) {
+      const skipped = await startWorkout(workoutId);
+      const [, squat] = (await activeWorkout()).exercises;
+      await persistActiveSet(squat!.sets[0]!.id, { kg: 100, reps: 5 });
+      await endActiveWorkout(skipped.sessionId);
+    }
+
+    await startWorkout(workoutId);
+    expect((await activeWorkout()).exercises[0]!.pastSessions).toEqual([
+      expect.objectContaining({ sessionId, sets: [{ kg: 70, reps: 8 }, { kg: 70, reps: 6 }] }),
+    ]);
+  });
+
   test('compares completed workouts across local calendar months', async () => {
     const completed = [
       new Date(2025, 10, 30, 23, 59, 59),

@@ -1,7 +1,7 @@
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, Clock, Edit3, Save, Timer } from 'lucide-react-native';
+import { ArrowLeft, Clock, Edit3, Save, Timer } from '@/components/icons';
 import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, ErrorBanner, LoadingScreen, PageHeader, Screen } from '@/components/ui';

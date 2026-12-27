@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { Activity, ArrowDownRight, ArrowUpRight, BarChart3, CalendarDays, ChevronRight, Trophy } from 'lucide-react-native';
+import { Activity, ArrowDownRight, ArrowUpRight, BarChart3, CalendarDays, ChevronRight, Trophy } from '@/components/icons';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, ErrorBanner, LoadingScreen, PageHeader, PickerModal, Screen, StatTile } from '@/components/ui';

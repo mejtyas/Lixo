@@ -1,10 +1,12 @@
 import { Tabs } from 'expo-router';
-import { Dumbbell, History, House, ListOrdered, Menu } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Dumbbell, History, House, ListOrdered, Menu } from '@/components/icons';
 import { colors, fonts } from '@/constants/theme';
 
 const iconColor = (focused: boolean) => (focused ? colors.primary : colors.textMuted);
 
 export default function TabsLayout() {
+  const paddingBottom = Math.max(8, useSafeAreaInsets().bottom);
   return (
     <Tabs
       screenOptions={{
@@ -15,9 +17,9 @@ export default function TabsLayout() {
         tabBarStyle: {
           backgroundColor: colors.card,
           borderTopColor: colors.border,
-          height: 70,
+          height: 62 + paddingBottom,
           paddingTop: 7,
-          paddingBottom: 8,
+          paddingBottom,
         },
         tabBarLabelStyle: { fontFamily: fonts.monoMedium, fontSize: 9, letterSpacing: 0.4 },
       }}

@@ -9,7 +9,7 @@ import { createTestDatabase } from '../jest/node-sqlite';
 
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
-jest.mock('lucide-react-native', () => {
+jest.mock('@/components/icons', () => {
   const icon = () => null;
   return {
     Activity: icon, AlertCircle: icon, ArrowDownRight: icon, ArrowUpRight: icon, BarChart3: icon,

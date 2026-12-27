@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { ArrowLeft, CheckCircle2, Circle, MessageSquareText, Send } from 'lucide-react-native';
+import { ArrowLeft, CheckCircle2, Circle, MessageSquareText, Send } from '@/components/icons';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, EmptyState, ErrorBanner, Field, LoadingScreen, PageHeader, Screen } from '@/components/ui';
